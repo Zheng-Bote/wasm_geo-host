@@ -87,7 +87,7 @@ The plugin uses the shared SDK rules (`flagme_sdk::settings`):
 
 ### 2.5 Profiles Shipped with the Repository
 
-| Key | `config.yaml` | `config_2cores_4GB.yaml`, `config_cpu_8GB.yaml` | `config_mac-studio_32GB.yaml`, `config_mac-studio_64GB.yaml` |
+| Key | `config.yaml` | `config_2cores_4GB.yaml`, `config_cpu_8GB.yaml`, `config_cpu_32GB.yaml`, `config_cpu_64GB.yaml` | `config_mac-studio_32GB.yaml`, `config_mac-studio_64GB.yaml` |
 | :--- | :--- | :--- | :--- |
 | `style` | *(default `pixelate`)* | `pixelate` | `blackout` |
 | `block_size` | *(default `16`)* | `16` | *(default)* |

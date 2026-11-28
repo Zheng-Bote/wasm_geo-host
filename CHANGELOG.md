@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **`watch` reports the initial scan** (#71): once all files that existed at start are processed, one line `[watcher] Initial scan of "<dir>": <n> files: <p> processed, <d> already ingested (skipped), <i> ignored (hidden/unsupported), <f> failed; watching for new files (Ctrl+C to stop)` says what happened and that the daemon keeps watching.
+- **Profiles `config_cpu_32GB.yaml` and `config_cpu_64GB.yaml`** for CPU-only machines with 32 GB (8–16 cores) and 64 GB RAM (16–32 cores): larger sandbox limits, `image-convert` up to 100 MP (3 GB / 4 GB, 60 s) and a recommended `watch --workers` of 8 and 12. Each plugin runs single-threaded, so the extra cores go into parallel workers.
 - **`watch --once`**: processes the existing files, prints the summary (ending in `done`) and exits with code `0`, or `1` if any file failed. No filesystem watcher is started.
 
 ### Changed

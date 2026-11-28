@@ -226,6 +226,14 @@ plugins:
             "config_cpu_8GB.yaml",
             &[("ocr-text", None, 45_000), ("ai-tagging", Some(GB / 2), 45_000), ("image-convert", Some(GB), 45_000), ("thumbnail", None, 30_000)],
         ),
+        (
+            "config_cpu_32GB.yaml",
+            &[("ocr-text", None, 45_000), ("ai-tagging", Some(GB), 45_000), ("image-convert", Some(3 * GB), 60_000), ("thumbnail", None, 30_000)],
+        ),
+        (
+            "config_cpu_64GB.yaml",
+            &[("ocr-text", None, 45_000), ("ai-tagging", Some(GB), 45_000), ("image-convert", Some(4 * GB), 60_000), ("thumbnail", None, 30_000)],
+        ),
         ("config_mac-studio_32GB.yaml", &[("ocr-text", None, 30_000), ("ai-tagging", Some(GB / 2), 30_000), ("image-convert", Some(4 * GB), 120_000)]),
         (
             "config_mac-studio_64GB.yaml",
