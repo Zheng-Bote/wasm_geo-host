@@ -11,6 +11,11 @@ plugin_dir: 'target/wasm32-wasip2/release'
 component_cache: true
 component_cache_dir: 'cache/components'
 
+# flagme-host watch: a new file is processed once it has been unchanged this long (issue #84);
+# --settle-ms on the command line wins.
+watch:
+  settle_ms: 5000 # small machines and NAS often write over slow or network disks
+
 resource_limits:
   max_memory_bytes: 268435456 # 256 MB per plugin sandbox
   timeout_ms: 20000

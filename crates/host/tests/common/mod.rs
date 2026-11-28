@@ -339,3 +339,69 @@ pub fn clip_model_path() -> PathBuf {
     assert!(path.is_file(), "CLIP model missing at {}: run `make models`", path.display());
     path
 }
+
+/// `flagme-host watch` as a background process; stdout is read line by line (issues #71, #84).
+pub struct WatchDaemon {
+    child: std::process::Child,
+    lines: std::sync::mpsc::Receiver<String>,
+    pub seen: Vec<String>,
+}
+
+impl WatchDaemon {
+    /// Starts `flagme-host <args>` in `dir` with stdout piped and stderr discarded.
+    pub fn start(dir: &Path, args: &[&str]) -> Self {
+        use std::io::BufRead;
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_flagme-host"))
+            .args(args)
+            .current_dir(dir)
+            .env_remove("RUST_LOG")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("flagme-host starts");
+        let stdout = child.stdout.take().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Self { child, lines: rx, seen: Vec::new() }
+    }
+
+    /// Waits up to 120 s for a line matching `pred` and returns it; panics with the output otherwise.
+    pub fn wait_for(&mut self, pred: impl Fn(&str) -> bool) -> String {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        while std::time::Instant::now() < deadline {
+            if let Ok(line) = self.lines.recv_timeout(std::time::Duration::from_millis(100)) {
+                self.seen.push(line.clone());
+                if pred(&line) {
+                    return line;
+                }
+            }
+        }
+        panic!("line not seen within 120 s; output so far:\n{}", self.seen.join("\n"));
+    }
+
+    /// Collects the lines that arrive within `duration`.
+    pub fn collect_for(&mut self, duration: std::time::Duration) -> Vec<String> {
+        let deadline = std::time::Instant::now() + duration;
+        let mut out = Vec::new();
+        while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
+            if let Ok(line) = self.lines.recv_timeout(left.min(std::time::Duration::from_millis(100))) {
+                self.seen.push(line.clone());
+                out.push(line);
+            }
+        }
+        out
+    }
+}
+
+impl Drop for WatchDaemon {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}

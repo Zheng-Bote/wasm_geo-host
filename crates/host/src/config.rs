@@ -22,6 +22,32 @@ pub struct AppConfig {
     pub pipeline: Vec<String>,
     #[serde(default)]
     pub plugins: HashMap<String, PluginConfig>,
+    /// Settings of `flagme-host watch` (issue #84).
+    #[serde(default)]
+    pub watch: WatchSettings,
+}
+
+/// Default time a new file must stay unchanged before `watch` processes it (issue #84).
+pub const DEFAULT_SETTLE_MS: u64 = 2000;
+/// Valid range of `watch.settle_ms` and `--settle-ms`.
+pub const SETTLE_MS_RANGE: std::ops::RangeInclusive<u64> = 100..=600_000;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchSettings {
+    /// Milliseconds without events and without a change of size and modification time before a
+    /// new or changed file is processed.
+    #[serde(default = "default_settle_ms")]
+    pub settle_ms: u64,
+}
+
+impl Default for WatchSettings {
+    fn default() -> Self {
+        Self { settle_ms: DEFAULT_SETTLE_MS }
+    }
+}
+
+fn default_settle_ms() -> u64 {
+    DEFAULT_SETTLE_MS
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,6 +253,7 @@ impl Default for AppConfig {
             component_cache: true,
             component_cache_dir: default_component_cache_dir(),
             resource_limits: ResourceLimits::default(),
+            watch: WatchSettings::default(),
             pipeline: vec![
                 "metadata".to_string(),
                 "image-convert".to_string(),
@@ -340,7 +367,15 @@ impl AppConfig {
 
     /// Parses a JSON or YAML configuration and checks the pipeline order (ADR 0012).
     pub fn load_from_str(s: &str) -> anyhow::Result<Self> {
-        let cfg = Self::parse_str(s)?;
+        let mut cfg = Self::parse_str(s)?;
+        if !SETTLE_MS_RANGE.contains(&cfg.watch.settle_ms) {
+            tracing::warn!(
+                value = cfg.watch.settle_ms,
+                "watch.settle_ms must be an integer between 100 and 600000; using {}",
+                DEFAULT_SETTLE_MS
+            );
+            cfg.watch.settle_ms = DEFAULT_SETTLE_MS;
+        }
         cfg.validate_privacy_order().map_err(anyhow::Error::msg)?;
         Ok(cfg)
     }
@@ -357,6 +392,7 @@ impl AppConfig {
         #[derive(PartialEq)]
         enum Section {
             Root,
+            Watch,
             ResourceLimits,
             Pipeline,
             Plugins,
@@ -420,6 +456,9 @@ impl AppConfig {
                         "resource_limits" => {
                             section = Section::ResourceLimits;
                         }
+                        "watch" => {
+                            section = Section::Watch;
+                        }
                         "pipeline" => {
                             section = Section::Pipeline;
                             has_custom_pipeline = true;
@@ -436,6 +475,22 @@ impl AppConfig {
             }
 
             match section {
+                Section::Watch => {
+                    if let Some((k, v)) = trimmed.split_once(':') {
+                        let v = clean_yaml_scalar(v);
+                        if k.trim() == "settle_ms" {
+                            match v.parse::<u64>() {
+                                // The range is checked in `load_from_str`, for YAML and JSON alike.
+                                Ok(val) => cfg.watch.settle_ms = val,
+                                Err(_) => tracing::warn!(
+                                    value = %v,
+                                    "watch.settle_ms must be an integer between 100 and 600000; using {}",
+                                    DEFAULT_SETTLE_MS
+                                ),
+                            }
+                        }
+                    }
+                }
                 Section::ResourceLimits => {
                     if let Some((k, v)) = trimmed.split_once(':') {
                         let k = k.trim();
