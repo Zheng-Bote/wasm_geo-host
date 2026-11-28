@@ -1,6 +1,6 @@
 ---
 status: active
-release: 0.5.0
+release: 0.6.0
 ---
 <!--
 Gliederung: arc42-Template 9.1, © Dr. Peter Hruschka, Dr. Gernot Starke und Mitwirkende, https://arc42.org
@@ -18,7 +18,7 @@ Gliederung nach dem [arc42](https://arc42.org)-Template 9.1 (© Dr. Peter Hrusch
 
 WASM Geo Host (`flagme-host`) ist eine erweiterbare Medienverarbeitungsplattform in Rust. Sie reicht Fotos als `UnifiedDocument` durch eine konfigurierbare Pipeline von Plugins und speichert das Ergebnis in SQLite (Quelle: `docs/archive/prd/wasm-geo-host.md:26`).
 
-Die Plugins in Release 0.5.0 und ihre Aufgaben (Quelle: `README.md`, Abschnitt *Included Plugins*):
+Die Plugins in Release 0.6.0 und ihre Aufgaben (Quelle: `README.md`, Abschnitt *Included Plugins*):
 
 | Plugin | Aufgabe |
 |---|---|
@@ -180,7 +180,7 @@ flowchart TB
 | `CapabilityManager` | prüft die Grants (`filesystem`, `http`, `kv`, `secrets`) und führt den Zugriff aus | `crates/host/src/capabilities.rs` |
 | `Pipeline` | ruft die Stufen in der Reihenfolge von `config.pipeline` auf und speichert das Ergebnis | `crates/host/src/pipeline.rs:25-59` |
 | `Storage` | Schema aus `migrations/20261125000000_init.sql`: relationale Tabellen, FTS5 `photos_fts`, `photo_embeddings`, `documents_store` | `crates/host/src/storage.rs:63-64`, `crates/host/migrations/20261125000000_init.sql` |
-| `DirectoryWatcher` | `notify`-Ereignisse, Worker-Pool, Duplikatsprüfung über SHA-256, Einordnen in die Zielbibliothek | `crates/host/src/watcher.rs:172-205`, `:325` |
+| `DirectoryWatcher` | `notify`-Ereignisse mit Wartezeit bis zum fertigen Schreiben (`watch.settle_ms`, seit 0.6.0), Worker-Pool, Duplikatsprüfung über SHA-256, Einordnen in die Zielbibliothek, Zusammenfassung des ersten Scans und `--once` (seit 0.6.0) | `crates/host/src/watcher.rs` (`run`, `debounce`, `process_single_file`) |
 | Web-Server | REST- und GeoJSON-Routen, eingebettete Web-Oberfläche | `crates/host/src/server.rs:29`, `:73-77`, `:300` |
 
 ## Ebene 3 {#_level_3}
@@ -222,26 +222,34 @@ Ein Gast, der `max_memory_bytes` oder `timeout_ms` überschreitet, endet mit ein
 
 **Importordner überwachen** (`flagme-host watch <DIR>`)
 
-Quelle: `crates/host/src/watcher.rs:172-205`, `:292-325`, `docs/archive/design/directory-watcher.md:14-35`.
+Quelle: `crates/host/src/watcher.rs` (`run`, `debounce`, `process_single_file`, `report_result`), `docs/archive/design/directory-watcher.md`, `docs/archive/design/watch-summary.md`, `docs/archive/design/watch-debounce.md`.
 
 ```mermaid
 sequenceDiagram
     participant FS as "Importordner"
     participant W as "DirectoryWatcher"
+    participant D as "Entpreller"
     participant Wk as "Worker"
     participant S as "Storage"
     participant P as "Pipeline"
-    FS->>W: "notify-Ereignis (neue Datei)"
-    W->>Wk: "Datei über Kanal"
-    Wk->>S: "has_sha256(hash)?"
+    W->>FS: "erster Scan: unterstützte und ignorierte Dateien zählen"
+    W->>Wk: "Dateien des ersten Scans"
+    FS->>D: "notify-Ereignisse (Create/Modify/Remove)"
+    D->>D: "warten, bis settle_ms ohne Ereignis, Größe und Änderungszeit gleich"
+    D->>Wk: "fertig geschriebene Datei, einmal je Kopie"
+    Wk->>S: "document_id_for_sha256(hash)?"
     alt "bereits verarbeitet"
-        Wk-->>W: "überspringen"
+        Wk-->>W: "Zeile Skipped … already ingested as <id>"
     else "neu"
         Wk->>P: "process(doc)"
         P->>S: "save_document"
         Wk->>FS: "in Zielbibliothek ordnen (Jahr/Monat/Land/Stadt)"
+        Wk-->>W: "Zeile Processed …"
     end
+    Wk-->>W: "letzte Datei des ersten Scans: genau eine Zusammenfassung"
 ```
+
+Mit `--once` gibt es keinen Beobachter und keinen Entpreller: Der erste Scan wird verarbeitet, die Zusammenfassung endet auf `done`, und der Exit-Code ist 1, wenn eine Datei fehlschlug (seit 0.6.0).
 
 # Verteilungssicht {#section-deployment-view}
 
@@ -335,8 +343,10 @@ Die Qualitätsanforderungen konkretisieren die vier Qualitätsziele aus Abschnit
 | 1 Sicherheit und Isolation | Ein Foto mit Gesichtern wird in der Oberfläche oder über die API angezeigt; einmal gelingt das Schwärzen, einmal scheitert es. | Alle Vorschauen zeigen die Gesichter geschwärzt. Scheitert das Schwärzen, gibt es keine Vorschau (fail closed), und der Server liefert `404` statt des Originals. | `redacted-avif-thumbnails` AC-1, AC-3, AC-5, `crates/host/tests/redacted_thumbnails_test.rs` (seit 0.5.0) |
 | 1 Sicherheit und Isolation | Ein Foto mit Gesichtern liegt als HEIC, AVIF oder WebP vor. | `image-convert` wandelt es in ein Arbeitsbild; die Gesichter werden erkannt und geschwärzt wie bei JPEG. | `image-convert` AC-8, `crates/host/tests/image_convert_test.rs` (seit 0.5.0) |
 | 2 Korrektheit der Daten | Ein Modell findet nichts, oder seine Datei fehlt (`ai-tagging`). | Ohne Treffer bleibt die Liste leer (kein erfundenes Schlagwort); ohne gültige Modelldatei bleibt `ai` leer, mit Warnung. | `ai-tagging-clip` AC-3/AC-4, `crates/host/tests/clip_test.rs` |
+| 2 Korrektheit der Daten | Eine Datei wird in Stücken in den beobachteten Ordner kopiert. | Sie wird erst nach dem Schreiben und genau einmal verarbeitet; es entsteht kein Dokument aus dem halb geschriebenen Inhalt. | `watch-debounce` AC-1, AC-2, `crates/host/tests/watch_debounce_test.rs` (seit 0.6.0) |
 | 3 Erweiterbarkeit | Ein neues Plugin implementiert `Plugin` und ruft `export_plugin!` auf. | Der Host lädt die Komponente aus `plugin_dir`, ohne selbst neu gebaut zu werden. | `wasm-component-runtime` AC-1/AC-2, `crates/host/tests/component_runtime_test.rs` |
 | 4 Nachvollziehbarkeit | Ein Plugin warnt während `process`. | Die Warnung steht mit dem Plugin-Namen auf stderr. stdout enthält nur das Dokument-JSON. | `wasm-geo-host` AC-10, `crates/host/tests/logging_test.rs` |
+| 4 Nachvollziehbarkeit | `flagme-host watch` verarbeitet einen Importordner mit neuen Bildern, schon vorhandenen Bildern und versteckten Dateien. | Jede Datei hat eine Zeile auf stdout, Duplikate nennen das vorhandene Dokument. Nach dem ersten Scan zählt genau eine Zusammenfassung alle Fälle. Mit `--once` zeigt der Exit-Code, ob eine Datei fehlschlug. | `watch-summary` AC-1, AC-2, AC-4, `crates/host/tests/watch_summary_test.rs` (seit 0.6.0) |
 
 # Risiken und technische Schulden {#section-technical-risks}
 
@@ -381,6 +391,10 @@ Die Punkte 9–11 sind mit 0.4.0 hinzugekommen; ihre Einordnung am Ende hat der 
 15. **Ungeschwärzte Thumbnails aus älteren Läufen** (Ziel 1, neu in 0.5.0): Dokumente vor ADR 0012 behalten ihre JPEG-Thumbnails aus dem Original, bis sie neu verarbeitet werden (Quelle: PRD `redacted-avif-thumbnails`, *Nicht-Ziele*).
 
 Die Punkte 12–15 sind mit 0.5.0 hinzugekommen (12 und 13 mit dem Arbeitsbild, 14 und 15 mit ADR 0012); ihre Einordnung am Ende hat der Maintainer am 2026-11-28 bestätigt.
+
+16. **Wartezeit als Faustregel** (Ziel 2, neu in 0.6.0): `watch` hält eine Datei für fertig geschrieben, wenn sie `watch.settle_ms` lang unverändert war (Standard 2000 ms, `config_2cores_4GB.yaml` 5000 ms). Ein Programm, das länger pausiert (langsames Netzlaufwerk, unterbrochene Übertragung), kann eine Datei zu früh freigeben; dann entsteht wie vor 0.6.0 ein Dokument aus dem Teil. Gemindert durch die einstellbare Wartezeit und `--settle-ms` (Quelle: `docs/archive/prd/watch-debounce.md`, *Nicht-Ziele*).
+
+Punkt 16 ist mit 0.6.0 hinzugekommen; seine Einordnung am Ende hat der Maintainer am 2026-11-28 bestätigt.
 
 # Glossar {#section-glossary}
 
