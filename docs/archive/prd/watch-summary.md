@@ -1,6 +1,6 @@
 ---
 feature: watch-summary
-status: accepted
+status: archived
 archive-after:
 touches:
   - crates/host/src/watcher.rs
@@ -12,6 +12,7 @@ touches:
   - CHANGELOG.md
   - docs/deployment-guide.md
   - docs/arc42.md
+release: 0.6.0
 ---
 
 # PRD — watch meldet den ersten Scan, Duplikate und kennt `--once` (`watch-summary`)

@@ -1,6 +1,6 @@
 ---
 feature: watch-debounce
-status: accepted
+status: archived
 archive-after:
 touches:
   - crates/host/src/watcher.rs
@@ -11,6 +11,7 @@ touches:
   - README.md
   - CHANGELOG.md
   - docs/deployment-guide.md
+release: 0.6.0
 ---
 
 # PRD — watch wartet, bis eine Datei fertig geschrieben ist (`watch-debounce`)
