@@ -922,6 +922,8 @@ fn profiles_have_no_unknown_keys() {
         "config.yaml",
         "config_2cores_4GB.yaml",
         "config_cpu_8GB.yaml",
+        "config_cpu_32GB.yaml",
+        "config_cpu_64GB.yaml",
         "config_mac-studio_32GB.yaml",
         "config_mac-studio_64GB.yaml",
     ] {

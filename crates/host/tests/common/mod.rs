@@ -16,10 +16,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 /// Shipped configuration profiles in the repository root.
-pub const PROFILES: [&str; 5] = [
+pub const PROFILES: [&str; 7] = [
     "config.yaml",
     "config_2cores_4GB.yaml",
     "config_cpu_8GB.yaml",
+    "config_cpu_32GB.yaml",
+    "config_cpu_64GB.yaml",
     "config_mac-studio_32GB.yaml",
     "config_mac-studio_64GB.yaml",
 ];

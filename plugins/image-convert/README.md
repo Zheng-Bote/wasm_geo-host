@@ -64,7 +64,7 @@ plugins:
 | :--- | :--- | :--- | :--- |
 | `enabled` | bool | `true` in every shipped profile (`config*.yaml`) and `AppConfig::default()` | `false` → no working image; the pixel plugins read the original (only the formats they decode themselves). |
 | `capabilities` | list | `[filesystem]` | See §4. |
-| `resource_limits` | map | 1 GB, 30 s (`config_2cores_4GB.yaml`: 1 GB, 60 s; `config_cpu_8GB.yaml`: 1 GB, 45 s; `config_mac-studio_32GB.yaml`: 4 GB, 120 s; `config_mac-studio_64GB.yaml`: 6 GB, 120 s) | A 48 MP HEIC needs more than 512 MB. |
+| `resource_limits` | map | 1 GB, 30 s (`config_2cores_4GB.yaml`: 1 GB, 60 s; `config_cpu_8GB.yaml`: 1 GB, 45 s; `config_cpu_32GB.yaml`: 3 GB, 60 s; `config_cpu_64GB.yaml`: 4 GB, 60 s; `config_mac-studio_32GB.yaml`: 4 GB, 120 s; `config_mac-studio_64GB.yaml`: 6 GB, 120 s) | A 48 MP HEIC needs more than 512 MB. |
 | `settings` | map | `{}` | See §2.2. |
 
 ### 2.2 `settings`
@@ -73,7 +73,7 @@ plugins:
 | :--- | :--- | :--- | :--- |
 | `output_dir` | path | `cache/working` | Directory of the working images (relative to the working directory). |
 | `quality` | integer 1–100 (alias `jpeg_quality`) | `95` | JPEG quality of the working image. |
-| `max_pixels` | integer 1,000,000–100,000,000 | `50000000` | Larger images are rejected before decoding (header check), e.g. decompression bombs. The two `config_mac-studio_*.yaml` profiles set 100 MP. |
+| `max_pixels` | integer 1,000,000–100,000,000 | `50000000` | Larger images are rejected before decoding (header check), e.g. decompression bombs. `config_cpu_32GB.yaml`, `config_cpu_64GB.yaml` and the two `config_mac-studio_*.yaml` profiles set 100 MP. |
 
 All values are strings and follow the shared SDK rules (`flagme_sdk::settings`): numbers outside the range are clamped with a warning; unreadable values and unknown keys produce a `warn` log entry `settings[image-convert]: …` and the default applies.
 

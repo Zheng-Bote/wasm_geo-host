@@ -131,7 +131,7 @@ dist: ## Assemble dist/v<version> and the packages with SHA256SUMS
 	cp $(NATIVE_DIR)/flagme-host $(NATIVE_CLIS) $(STAGE)/$(COMPLETE)/bin/
 	cp $(COMPONENTS) $(STAGE)/$(COMPLETE)/plugins/
 	cp $(WASM_CLIS) $(STAGE)/$(COMPLETE)/wasm-cli/
-	for c in config.yaml config_2cores_4GB.yaml config_cpu_8GB.yaml config_mac-studio_32GB.yaml config_mac-studio_64GB.yaml; do \
+	for c in config.yaml config_2cores_4GB.yaml config_cpu_8GB.yaml config_cpu_32GB.yaml config_cpu_64GB.yaml config_mac-studio_32GB.yaml config_mac-studio_64GB.yaml; do \
 	  sed -E 's|^plugin_dir:.*|plugin_dir: "plugins" # relative to the working directory|' $$c > $(STAGE)/$(COMPLETE)/$$c; \
 	done
 	cp $(DOCS) $(STAGE)/$(COMPLETE)/
