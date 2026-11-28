@@ -10,6 +10,11 @@ plugin_dir: 'target/wasm32-wasip2/release'
 component_cache: true
 component_cache_dir: 'cache/components'
 
+# flagme-host watch: a new file is processed once it has been unchanged this long (issue #84);
+# --settle-ms on the command line wins.
+watch:
+  settle_ms: 2000
+
 resource_limits:
   max_memory_bytes: 4294967296 # 4 GB per plugin sandbox
   timeout_ms: 60000 # 60s timeout for ultra-high-resolution files
@@ -96,8 +101,8 @@ plugins:
     enabled: true
     capabilities: ['filesystem']
     settings:
-      style: 'blackout'
-      blur_sigma: '24.0'
+      style: 'pixelate'
+      block_size: '16'
       fuzz_gps: 'true'
-      gps_decimal_places: '4'
+      gps_decimal_places: '2'
       strip_serials: 'true'

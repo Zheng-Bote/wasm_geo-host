@@ -2,12 +2,10 @@
 
 mod common;
 
-use std::io::{BufRead, BufReader};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
-use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::process::{Command, Output};
+use std::time::Duration;
 
 /// Test directory with `inbox/` (watched) and a config whose database lives outside the inbox.
 /// The pipeline is `metadata`, `timeline`: fast, and ADR 0012 does not apply without privacy-redact.
@@ -53,51 +51,9 @@ fn jpeg(seed: u32) -> Vec<u8> {
     common::plain_jpeg(16 + seed, 12 + seed)
 }
 
-/// Runs `watch` without `--once`; collects stdout lines until `until` matches (or the time runs out).
-struct Daemon {
-    child: Child,
-    lines: mpsc::Receiver<String>,
-    seen: Vec<String>,
-}
-
-impl Daemon {
-    fn start(dir: &Path, inbox: &Path, config: &Path) -> Self {
-        let mut child = host(dir, &["watch", inbox.to_str().unwrap(), "--config", config.to_str().unwrap(), "--workers", "2"])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("flagme-host starts");
-        let stdout = child.stdout.take().unwrap();
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if tx.send(line).is_err() {
-                    break;
-                }
-            }
-        });
-        Self { child, lines: rx, seen: Vec::new() }
-    }
-
-    fn wait_for(&mut self, pred: impl Fn(&str) -> bool) -> String {
-        let deadline = Instant::now() + Duration::from_secs(120);
-        while Instant::now() < deadline {
-            if let Ok(line) = self.lines.recv_timeout(Duration::from_millis(200)) {
-                self.seen.push(line.clone());
-                if pred(&line) {
-                    return line;
-                }
-            }
-        }
-        panic!("line not seen within 120 s; output so far:\n{}", self.seen.join("\n"));
-    }
-}
-
-impl Drop for Daemon {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
+/// Starts `watch` without `--once` (two workers).
+fn daemon(dir: &Path, inbox: &Path, config: &Path) -> common::WatchDaemon {
+    common::WatchDaemon::start(dir, &["watch", inbox.to_str().unwrap(), "--config", config.to_str().unwrap(), "--workers", "2"])
 }
 
 // watch-summary AC-1: after the initial scan exactly one summary line reports found, processed, already ingested, ignored and failed counts matching the directory, ends with the note that watching continues and appears only after all files are processed
@@ -114,7 +70,7 @@ fn test_ac1_initial_scan_summary() {
     std::fs::write(inbox.join(".hidden.jpg"), jpeg(4)).unwrap();
     std::fs::write(inbox.join("notes.txt"), b"not an image").unwrap();
 
-    let mut daemon = Daemon::start(&dir, &inbox, &config);
+    let mut daemon = daemon(&dir, &inbox, &config);
     let summary = daemon.wait_for(|l| l.starts_with("[watcher] Initial scan of"));
     assert!(
         summary.ends_with(": 6 files: 2 processed, 1 already ingested (skipped), 3 ignored (hidden/unsupported), 0 failed; watching for new files (Ctrl+C to stop)"),
@@ -128,10 +84,7 @@ fn test_ac1_initial_scan_summary() {
     }
     assert!(before.iter().any(|l| l.starts_with("[watcher] Skipped 'old.jpg': already ingested as ")), "{:?}", before);
     // Exactly one summary: nothing more arrives for the initial scan.
-    std::thread::sleep(Duration::from_millis(800));
-    while let Ok(line) = daemon.lines.try_recv() {
-        daemon.seen.push(line);
-    }
+    daemon.collect_for(Duration::from_millis(800));
     assert_eq!(summaries(&daemon.seen).len(), 1, "{:?}", daemon.seen);
     drop(daemon);
     let _ = std::fs::remove_dir_all(&dir);
@@ -241,7 +194,7 @@ fn test_ac4_once_exit_codes() {
 #[test]
 fn test_ac5_new_files_after_scan_are_processed() {
     let (dir, inbox, config) = setup("ws_ac5");
-    let mut daemon = Daemon::start(&dir, &inbox, &config);
+    let mut daemon = daemon(&dir, &inbox, &config);
     let summary = daemon.wait_for(|l| l.starts_with("[watcher] Initial scan of"));
     assert!(summary.contains(": 0 files: ") && summary.ends_with("watching for new files (Ctrl+C to stop)"), "{}", summary);
     std::fs::write(inbox.join("later.jpg"), jpeg(30)).unwrap();

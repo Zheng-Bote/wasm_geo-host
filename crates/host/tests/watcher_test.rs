@@ -36,6 +36,7 @@ fn test_directory_watcher_ac1_lifecycle() {
             copy_only: false,
             workers: 2,
             once: false,
+            settle: Duration::from_millis(2000),
         };
 
         let watcher = Arc::new(DirectoryWatcher::new(watcher_config, pipeline, storage));
@@ -80,6 +81,7 @@ fn test_directory_watcher_ac2_concurrent_worker_pipeline_execution() {
             copy_only: false,
             workers: 4,
             once: false,
+            settle: Duration::from_millis(2000),
         };
 
         // Create 3 dummy media files
@@ -132,6 +134,7 @@ fn test_directory_watcher_ac3_duplicate_detection_skips_ingestion() {
             copy_only: false,
             workers: 1,
             once: false,
+            settle: Duration::from_millis(2000),
         };
 
         let sample_file = temp_dir.join("duplicate_test.jpg");

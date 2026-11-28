@@ -73,7 +73,7 @@ async fn main() -> anyhow::Result<()> {
 
     if is_watch {
         if args.len() < 3 {
-            eprintln!("Usage: flagme-host watch <DIR> [--target-dir <DIR>] [--config <CONFIG>] [--workers <N>] [--organize-by <PATTERN>] [--copy] [--once]");
+            eprintln!("Usage: flagme-host watch <DIR> [--target-dir <DIR>] [--config <CONFIG>] [--workers <N>] [--organize-by <PATTERN>] [--copy] [--once] [--settle-ms <MS>]");
             std::process::exit(1);
         }
         let watch_dir = std::path::PathBuf::from(&args[2]);
@@ -108,6 +108,20 @@ async fn main() -> anyhow::Result<()> {
         let copy_only = args.iter().any(|arg| arg == "--copy");
         // Process the existing files once, print the summary and exit (issue #71).
         let once = args.iter().any(|arg| arg == "--once");
+        // Settle time for new files (issue #84): the command line wins over `watch.settle_ms`.
+        let settle_arg = match args.iter().position(|arg| arg == "--settle-ms") {
+            None => None,
+            Some(idx) => {
+                let raw = args.get(idx + 1).map(String::as_str).unwrap_or("");
+                match raw.parse::<u64>() {
+                    Ok(ms) if flagme_host::config::SETTLE_MS_RANGE.contains(&ms) => Some(ms),
+                    _ => {
+                        eprintln!("watch: --settle-ms must be an integer between 100 and 600000 (got '{}')", raw);
+                        std::process::exit(2);
+                    }
+                }
+            }
+        };
 
         let config = if Path::new(config_path).exists() {
             AppConfig::load_from_file(config_path)?
@@ -120,6 +134,7 @@ async fn main() -> anyhow::Result<()> {
 
         let runtime = PluginRuntime::new(config.clone())?;
 
+        let settle_ms = settle_arg.unwrap_or(config.watch.settle_ms);
         let pipeline = Arc::new(Pipeline::new(config, runtime, storage.clone()));
 
         let watcher_config = WatcherConfig {
@@ -129,6 +144,7 @@ async fn main() -> anyhow::Result<()> {
             copy_only,
             workers,
             once,
+            settle: std::time::Duration::from_millis(settle_ms),
         };
 
         let watcher = DirectoryWatcher::new(watcher_config, pipeline, storage);

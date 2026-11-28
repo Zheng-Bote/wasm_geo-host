@@ -363,6 +363,7 @@ cargo run -p flagme-host -- watch /media/import/ \
 - **Summary:** once all files that existed at start are processed, exactly one `Initial scan of …` line counts them; the daemon then keeps watching for new files.
 - **Duplicates:** a file whose SHA-256 is already in `media.db` is not processed again and **stays where it is** (it is not organized); its line names the stored document.
 - **Ignored files:** hidden files, macOS AppleDouble files (`._*`), derived files (`*.redacted.jpg`, `*.working.jpg`), anything below `cache/` and unsupported extensions are only counted; `RUST_LOG=info` lists each one.
+- **Files still being written:** a new or changed file is processed only after it has been unchanged (no event, same size and modification time) for the settle time, and only once per copy. Files deleted before that are dropped; files that stay empty are ignored. The settle time is `watch.settle_ms` in the config (default **2000** ms; `config_2cores_4GB.yaml` uses 5000 for slow or network disks); `--settle-ms <MS>` on the command line wins (100–600000). The initial scan and `--once` do not wait.
 - **Batch import with `--once`:** processes the existing files, prints the summary (ending in `done`) and exits without watching. The exit code is `0` if no file failed and `1` otherwise, so scripts and cron jobs can check it:
 
 ```bash

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Skipped duplicates are visible**: `[watcher] Skipped '<name>': already ingested as <id> (not organized)` on stdout at the default log level; such files stay in the source directory. Failures get a `[watcher] Failed '<name>': …` line; ignored files (hidden, `._*`, derived, `cache/`, unsupported) are counted and listed with `RUST_LOG=info`.
+- **`watch` waits until a file is completely written** (#84): filesystem events only mark a file as pending; it is processed once it has been unchanged (no event, same size and modification time) for the settle time, and only once per copy. Before, a copy in progress was read half-written (wrong SHA-256, an extra document, `file vanished or is empty` and repeated `Skipped` lines). Files deleted before they settle are dropped, files that stay empty are ignored. The settle time is the new config key `watch.settle_ms` (default 2000 ms; `config_2cores_4GB.yaml` 5000) or `--settle-ms <MS>` (100–600000, wins over the config; an invalid value exits with code 2). The initial scan and `--once` do not wait.
 - Rust API: `process_single_file` returns `IngestOutcome`, `DirectoryWatcher::run` returns `WatchReport`, `WatcherConfig` has the field `once`, `Storage::document_id_for_sha256` is new.
 
 ## [0.5.0] - 2026-11-28

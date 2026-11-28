@@ -40,6 +40,8 @@ pub struct WatcherConfig {
     pub workers: usize,
     /// Process the existing files once and return instead of watching (`watch --once`).
     pub once: bool,
+    /// Time a new or changed file must stay unchanged before it is processed (issue #84).
+    pub settle: Duration,
 }
 
 impl Default for WatcherConfig {
@@ -51,6 +53,7 @@ impl Default for WatcherConfig {
             copy_only: false,
             workers: 4,
             once: false,
+            settle: Duration::from_millis(crate::config::DEFAULT_SETTLE_MS),
         }
     }
 }
@@ -213,16 +216,17 @@ impl DirectoryWatcher {
         let (tx, rx) = mpsc::channel::<Job>(1024);
         let rx = Arc::new(tokio::sync::Mutex::new(rx));
 
-        // 1. Filesystem watcher for new files (not with `once`).
+        // 1. Filesystem watcher for new files (not with `once`). Events only mark a file as
+        //    pending; the debouncer queues it once it has settled (issue #84).
         let _watcher = if self.config.once {
             None
         } else {
-            let tx_sync = tx.clone();
+            let (raw_tx, raw_rx) = std::sync::mpsc::channel::<PathBuf>();
             let target_dir_filter = self.config.target_dir.clone();
             let mut watcher = RecommendedWatcher::new(
                 move |res: notify::Result<Event>| {
                     if let Ok(event) = res {
-                        if let EventKind::Create(_) | EventKind::Modify(_) = event.kind {
+                        if let EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_) = event.kind {
                             for path in event.paths {
                                 if let Some(ref target) = target_dir_filter {
                                     if path.starts_with(target) {
@@ -230,7 +234,7 @@ impl DirectoryWatcher {
                                     }
                                 }
                                 if is_supported_media_file(&path) {
-                                    let _ = tx_sync.blocking_send(Job { path, initial: false });
+                                    let _ = raw_tx.send(path);
                                 }
                             }
                         }
@@ -238,6 +242,7 @@ impl DirectoryWatcher {
                 },
                 Config::default(),
             )?;
+            tokio::spawn(debounce(raw_rx, tx.clone(), self.config.settle, self.running.clone()));
             // A missing directory is an error when watching (only `once` reports 0 files).
             watcher.watch(&self.config.watch_dir, RecursiveMode::Recursive)?;
             tracing::info!(dir = ?self.config.watch_dir, "Started directory watcher");
@@ -352,6 +357,78 @@ impl DirectoryWatcher {
         }
         result.files.sort();
         result
+    }
+}
+
+/// A file with recent events, waiting until it has settled.
+struct Pending {
+    last_event: std::time::Instant,
+    size: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+fn file_state(path: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+    let meta = fs::metadata(path).ok()?;
+    meta.is_file().then(|| (meta.len(), meta.modified().ok()))
+}
+
+/// Debounces filesystem events (issue #84): a file is queued once it has had no event for
+/// `settle` and its size and modification time stayed the same; files removed before that are
+/// dropped, files that stay empty are ignored.
+async fn debounce(
+    raw: std::sync::mpsc::Receiver<PathBuf>,
+    jobs: mpsc::Sender<Job>,
+    settle: Duration,
+    running: Arc<AtomicBool>,
+) {
+    let tick = (settle / 4).min(Duration::from_millis(250)).max(Duration::from_millis(10));
+    let mut pending: std::collections::HashMap<PathBuf, Pending> = std::collections::HashMap::new();
+    while running.load(Ordering::SeqCst) && !jobs.is_closed() {
+        let now = std::time::Instant::now();
+        while let Ok(path) = raw.try_recv() {
+            match file_state(&path) {
+                Some((size, modified)) => {
+                    pending.insert(path, Pending { last_event: now, size, modified });
+                }
+                None => {
+                    if pending.remove(&path).is_some() {
+                        tracing::debug!(path = ?path, "File vanished before settling");
+                    }
+                }
+            }
+        }
+
+        let mut ready = Vec::new();
+        pending.retain(|path, p| {
+            if now.duration_since(p.last_event) < settle {
+                return true;
+            }
+            match file_state(path) {
+                None => {
+                    tracing::debug!(path = ?path, "File vanished before settling");
+                    false
+                }
+                Some((size, modified)) if (size, modified) != (p.size, p.modified) => {
+                    // Still being written: wait another `settle`.
+                    *p = Pending { last_event: now, size, modified };
+                    true
+                }
+                Some((0, _)) => {
+                    tracing::info!(path = ?path, "Ignoring empty file");
+                    false
+                }
+                Some(_) => {
+                    ready.push(path.clone());
+                    false
+                }
+            }
+        });
+        for path in ready {
+            if jobs.send(Job { path, initial: false }).await.is_err() {
+                return;
+            }
+        }
+        tokio::time::sleep(tick).await;
     }
 }
 
