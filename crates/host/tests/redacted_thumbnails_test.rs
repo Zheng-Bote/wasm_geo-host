@@ -234,7 +234,7 @@ async fn get(app: axum::Router, uri: &str) -> axum::response::Response {
     app.oneshot(req).await.unwrap()
 }
 
-// redacted-avif-thumbnails AC-5: the thumbnail endpoint answers 404 without thumbnail file, never serves the original or a placeholder, and sends image/avif or image/jpeg with Cache-Control private, max-age=86400
+// redacted-avif-thumbnails AC-5: the thumbnail endpoint answers 404 without thumbnail file, never serves the original or a placeholder, and sends image/avif or image/jpeg (Cache-Control since ADR 0013: private, no-cache)
 #[test]
 fn test_ac5_thumbnail_endpoint_404_and_headers() {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -272,7 +272,7 @@ fn test_ac5_thumbnail_endpoint_404_and_headers() {
             let res = get(app.clone(), uri).await;
             assert_eq!(res.status(), StatusCode::OK, "{}", uri);
             assert_eq!(res.headers()[header::CONTENT_TYPE], mime);
-            assert_eq!(res.headers()[header::CACHE_CONTROL], "private, max-age=86400");
+            assert_eq!(res.headers()[header::CACHE_CONTROL], "private, no-cache");
             let bytes = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
             assert_eq!(&bytes[..], body);
         }
