@@ -277,300 +277,7 @@ impl Storage {
         self.cache_document_in_memory(doc);
 
         // 2. Persist to disk SQLite database file via SQL statements
-        let mut sql = String::new();
-        let sha256_val = doc.file.sha256.as_deref().unwrap_or("");
-        let is_redacted = if doc.privacy.as_ref().map(|p| p.is_redacted).unwrap_or(false) { 1 } else { 0 };
-        let redacted_path = doc.privacy.as_ref().and_then(|p| p.redacted_image_path.as_deref()).unwrap_or("");
-
-        sql.push_str(&format!(
-            "INSERT OR REPLACE INTO photos (id, file_path, filename, size_bytes, mime_type, sha256, is_redacted, redacted_file_path) VALUES ('{}', '{}', '{}', {}, '{}', '{}', {}, '{}');\n",
-            escape_sql(&doc.id),
-            escape_sql(&doc.file.path),
-            escape_sql(&doc.file.filename),
-            doc.file.size_bytes,
-            escape_sql(&doc.file.mime_type),
-            escape_sql(sha256_val),
-            is_redacted,
-            escape_sql(redacted_path)
-        ));
-
-        if let Ok(full_doc_json) = serde_json::to_string(doc) {
-            sql.push_str(&format!(
-                "INSERT OR REPLACE INTO documents_store (photo_id, doc_json) VALUES ('{}', '{}');\n",
-                escape_sql(&doc.id),
-                escape_sql(&full_doc_json)
-            ));
-        }
-
-        if let Some(meta) = &doc.metadata {
-            let raw_tags_json = serde_json::to_string(&meta.raw_tags).unwrap_or_else(|_| "{}".to_string());
-            sql.push_str(&format!(
-                "INSERT OR REPLACE INTO metadata (photo_id, camera_make, camera_model, lens_model, iso, focal_length, f_number, exposure_time, raw_tags) VALUES ('{}', '{}', '{}', '{}', {}, {}, {}, '{}', '{}');\n",
-                escape_sql(&doc.id),
-                escape_sql(meta.camera_make.as_deref().unwrap_or("")),
-                escape_sql(meta.camera_model.as_deref().unwrap_or("")),
-                escape_sql(meta.lens_model.as_deref().unwrap_or("")),
-                meta.iso.unwrap_or(0),
-                meta.focal_length.unwrap_or(0.0),
-                meta.f_number.unwrap_or(0.0),
-                escape_sql(meta.exposure_time.as_deref().unwrap_or("")),
-                escape_sql(&raw_tags_json)
-            ));
-        }
-
-        if let Some(loc) = &doc.location {
-            let is_gps_fuzzed = if doc.privacy.as_ref().map(|p| p.original_gps_fuzzed).unwrap_or(false) { 1 } else { 0 };
-            sql.push_str(&format!(
-                "INSERT OR REPLACE INTO locations (photo_id, latitude, longitude, altitude, country, country_code, region, county, city, local_country, local_region, local_city, local_language, is_gps_fuzzed) VALUES ('{}', {}, {}, {}, '{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}', {});\n",
-                escape_sql(&doc.id),
-                loc.latitude.unwrap_or(0.0),
-                loc.longitude.unwrap_or(0.0),
-                loc.altitude.unwrap_or(0.0),
-                escape_sql(loc.country.as_deref().unwrap_or("")),
-                escape_sql(loc.country_code.as_deref().unwrap_or("")),
-                escape_sql(loc.region.as_deref().unwrap_or("")),
-                escape_sql(loc.county.as_deref().unwrap_or("")),
-                escape_sql(loc.city.as_deref().unwrap_or("")),
-                escape_sql(loc.local_country.as_deref().unwrap_or("")),
-                escape_sql(loc.local_region.as_deref().unwrap_or("")),
-                escape_sql(loc.local_city.as_deref().unwrap_or("")),
-                escape_sql(loc.local_language.as_deref().unwrap_or("")),
-                is_gps_fuzzed
-            ));
-        }
-
-        if let Some(country) = &doc.country {
-            sql.push_str(&format!(
-                "INSERT OR REPLACE INTO countries (country_code, country_name, flag_emoji, continent, region) VALUES ('{}', '{}', '{}', '{}', '{}');\n",
-                escape_sql(&country.country_code),
-                escape_sql(&country.country_name),
-                escape_sql(&country.flag_emoji),
-                escape_sql(&country.continent),
-                escape_sql(&country.region)
-            ));
-        }
-
-        if let Some(dup) = &doc.duplicate {
-            let dup_json = serde_json::to_string(&dup.duplicates).unwrap_or_else(|_| "[]".to_string());
-            sql.push_str(&format!(
-                "INSERT OR REPLACE INTO duplicates (photo_id, sha256, phash, duplicate_ids) VALUES ('{}', '{}', '{}', '{}');\n",
-                escape_sql(&doc.id),
-                escape_sql(&dup.sha256),
-                escape_sql(dup.phash.as_deref().unwrap_or_default()),
-                escape_sql(&dup_json)
-            ));
-        }
-
-        if let Some(tl) = &doc.timeline {
-            let taken_str = tl.taken_at.map(|d| d.to_rfc3339()).unwrap_or_default();
-            let imported_str = tl.imported_at.to_rfc3339();
-            let modified_str = tl.modified_at.map(|d| d.to_rfc3339()).unwrap_or_default();
-            sql.push_str(&format!(
-                "INSERT OR REPLACE INTO timelines (photo_id, taken_at, imported_at, modified_at, resolution_source) VALUES ('{}', '{}', '{}', '{}', '{}');\n",
-                escape_sql(&doc.id),
-                escape_sql(&taken_str),
-                escape_sql(&imported_str),
-                escape_sql(&modified_str),
-                escape_sql(&tl.resolution_source)
-            ));
-        }
-
-        if let Some(p) = &doc.privacy {
-            let rules_json = serde_json::to_string(&p.applied_rules).unwrap_or_else(|_| "[]".to_string());
-            sql.push_str(&format!(
-                "INSERT OR REPLACE INTO privacy_redactions (photo_id, is_redacted, faces_redacted_count, license_plates_redacted_count, original_gps_fuzzed, redacted_image_path, applied_rules) VALUES ('{}', {}, {}, {}, {}, '{}', '{}');\n",
-                escape_sql(&doc.id),
-                if p.is_redacted { 1 } else { 0 },
-                p.faces_redacted_count,
-                p.license_plates_redacted_count,
-                if p.original_gps_fuzzed { 1 } else { 0 },
-                escape_sql(p.redacted_image_path.as_deref().unwrap_or("")),
-                escape_sql(&rules_json)
-            ));
-        }
-
-        if !doc.thumbnails.is_empty() {
-            sql.push_str(&format!(
-                "DELETE FROM thumbnails WHERE photo_id = '{}';\n",
-                escape_sql(&doc.id)
-            ));
-            for thumb in &doc.thumbnails {
-                sql.push_str(&format!(
-                    "INSERT INTO thumbnails (photo_id, size_label, width, height, file_path, cache_key) VALUES ('{}', '{}', {}, {}, '{}', '{}');\n",
-                    escape_sql(&doc.id),
-                    escape_sql(&thumb.size_label),
-                    thumb.width,
-                    thumb.height,
-                    escape_sql(&thumb.path),
-                    escape_sql(&thumb.cache_key)
-                ));
-            }
-        }
-
-        if let Some(ai) = &doc.ai {
-            sql.push_str(&format!(
-                "DELETE FROM ai_tags WHERE photo_id = '{}';\n",
-                escape_sql(&doc.id)
-            ));
-            for tag in &ai.tags {
-                sql.push_str(&format!(
-                    "INSERT INTO ai_tags (photo_id, label, confidence, model) VALUES ('{}', '{}', {}, '{}');\n",
-                    escape_sql(&doc.id),
-                    escape_sql(&tag.label),
-                    tag.confidence,
-                    escape_sql(&tag.model)
-                ));
-            }
-        }
-
-        // Full-Text Search (FTS5) Synchronization
-        let camera_make = doc.metadata.as_ref().and_then(|m| m.camera_make.as_deref()).unwrap_or("");
-        let camera_model = doc.metadata.as_ref().and_then(|m| m.camera_model.as_deref()).unwrap_or("");
-        let country = doc.location.as_ref().and_then(|l| l.country.as_deref()).unwrap_or("");
-        let local_country = doc.location.as_ref().and_then(|l| l.local_country.as_deref()).unwrap_or("");
-        let city = doc.location.as_ref().and_then(|l| l.city.as_deref()).unwrap_or("");
-        let local_city = doc.location.as_ref().and_then(|l| l.local_city.as_deref()).unwrap_or("");
-        let ai_tags_str = doc.ai.as_ref().map(|a| {
-            a.tags.iter().map(|t| t.label.as_str()).collect::<Vec<_>>().join(" ")
-        }).unwrap_or_default();
-        let raw_tags_str = doc.metadata.as_ref().map(|m| {
-            m.raw_tags.values().map(|v| v.as_str()).collect::<Vec<_>>().join(" ")
-        }).unwrap_or_default();
-        let description = doc.ai.as_ref().map(|a| a.description.as_str()).filter(|s| !s.is_empty()).or_else(|| doc.custom.get("description").and_then(|v| v.as_str())).unwrap_or("");
-        let ocr_text_str = doc.ocr.as_ref().map(|o| o.combined_text.as_str()).unwrap_or("");
-
-        sql.push_str(&format!(
-            "DELETE FROM photos_fts WHERE photo_id = '{}';\n",
-            escape_sql(&doc.id)
-        ));
-        sql.push_str(&format!(
-            "INSERT INTO photos_fts (photo_id, filename, camera_make, camera_model, country, local_country, city, local_city, ai_tags, description, raw_tags, ocr_text) VALUES ('{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}');\n",
-            escape_sql(&doc.id),
-            escape_sql(&doc.file.filename),
-            escape_sql(camera_make),
-            escape_sql(camera_model),
-            escape_sql(country),
-            escape_sql(local_country),
-            escape_sql(city),
-            escape_sql(local_city),
-            escape_sql(&ai_tags_str),
-            escape_sql(description),
-            escape_sql(&raw_tags_str),
-            escape_sql(ocr_text_str)
-        ));
-
-        // Persist dense vector embedding as SQLite BLOB if present
-        if let Some(ai) = &doc.ai {
-            if let Some(emb) = &ai.embedding {
-                let mut blob_hex = String::with_capacity(emb.len() * 8);
-                for val in emb {
-                    for b in val.to_le_bytes() {
-                        use std::fmt::Write;
-                        let _ = write!(&mut blob_hex, "{:02x}", b);
-                    }
-                }
-                let model = ai.tags.first().map(|t| t.model.as_str()).unwrap_or("unknown");
-                sql.push_str(&format!(
-                    "INSERT OR REPLACE INTO photo_embeddings (photo_id, embedding, model) VALUES ('{}', X'{}', '{}');\n",
-                    escape_sql(&doc.id),
-                    blob_hex,
-                    escape_sql(model)
-                ));
-            }
-        }
-
-        if let Some(w) = &doc.weather {
-            sql.push_str(&format!(
-                "INSERT OR REPLACE INTO weather (photo_id, temperature, condition, wmo_code, icon_emoji, humidity_percent, precipitation_mm, is_day) VALUES ('{}', {}, '{}', {}, '{}', {}, {}, {});\n",
-                escape_sql(&doc.id),
-                w.temperature.unwrap_or(0.0),
-                escape_sql(&w.condition),
-                w.wmo_code,
-                escape_sql(&w.icon_emoji),
-                w.humidity_percent.unwrap_or(0),
-                w.precipitation_mm.unwrap_or(0.0),
-                if w.is_day.unwrap_or(false) { 1 } else { 0 }
-            ));
-        }
-
-        if let Some(ocr) = &doc.ocr {
-            let primary_lang = ocr.primary_language.as_deref().unwrap_or("");
-            sql.push_str(&format!(
-                "INSERT OR REPLACE INTO ocr_texts (photo_id, combined_text, primary_language) VALUES ('{}', '{}', '{}');\n",
-                escape_sql(&doc.id),
-                escape_sql(&ocr.combined_text),
-                escape_sql(primary_lang)
-            ));
-            sql.push_str(&format!(
-                "DELETE FROM ocr_regions WHERE photo_id = '{}';\n",
-                escape_sql(&doc.id)
-            ));
-            for reg in &ocr.regions {
-                sql.push_str(&format!(
-                    "INSERT INTO ocr_regions (photo_id, text, confidence, bbox_x, bbox_y, bbox_w, bbox_h) VALUES ('{}', '{}', {}, {}, {}, {}, {});\n",
-                    escape_sql(&doc.id),
-                    escape_sql(&reg.text),
-                    reg.confidence,
-                    reg.bbox.x,
-                    reg.bbox.y,
-                    reg.bbox.width,
-                    reg.bbox.height
-                ));
-            }
-        }
-
-        if let Some(faces_info) = &doc.faces {
-            // Detector face IDs are only unique per photo; the row key adds the photo id (#24).
-            sql.push_str(&format!("DELETE FROM faces WHERE photo_id = '{}';\n", escape_sql(&doc.id)));
-            for face in &faces_info.faces {
-                let row_id = face_row_id(&doc.id, &face.id);
-                let emb_sql = if let Some(emb) = &face.embedding {
-                    let mut hex = String::with_capacity(emb.len() * 8);
-                    for v in emb {
-                        for b in v.to_le_bytes() {
-                            use std::fmt::Write;
-                            let _ = write!(&mut hex, "{:02x}", b);
-                        }
-                    }
-                    format!("X'{}'", hex)
-                } else {
-                    "NULL".to_string()
-                };
-
-                let person_sql = face
-                    .person_id
-                    .as_deref()
-                    .map(|p| {
-                        sql.push_str(&format!(
-                            "INSERT OR IGNORE INTO persons (id, name, representative_face_id) VALUES ('{}', '{}', '{}');\n",
-                            escape_sql(p),
-                            escape_sql(p),
-                            escape_sql(&row_id)
-                        ));
-                        format!("'{}'", escape_sql(p))
-                    })
-                    .unwrap_or_else(|| "NULL".to_string());
-
-                sql.push_str(&format!(
-                    "INSERT OR REPLACE INTO faces (id, photo_id, bbox_x, bbox_y, bbox_w, bbox_h, confidence, embedding, person_id) VALUES ('{}', '{}', {}, {}, {}, {}, {}, {}, {});\n",
-                    escape_sql(&row_id),
-                    escape_sql(&doc.id),
-                    face.bbox.x,
-                    face.bbox.y,
-                    face.bbox.width,
-                    face.bbox.height,
-                    face.confidence,
-                    emb_sql,
-                    person_sql
-                ));
-            }
-            // Keep every person pointing at an existing face (e.g. after its photo was reprocessed).
-            sql.push_str(
-                "UPDATE persons SET representative_face_id = (SELECT id FROM faces WHERE person_id = persons.id ORDER BY rowid LIMIT 1) \
-                 WHERE representative_face_id IS NULL \
-                 OR representative_face_id NOT IN (SELECT id FROM faces WHERE person_id = persons.id);\n",
-            );
-        }
+        let sql = document_sql(doc);
 
         if let Ok(mut child) = Command::new("sqlite3")
             .arg(&self.db_path)
@@ -590,6 +297,406 @@ impl Storage {
         Ok(())
     }
 
+    /// Replaces everything stored for `doc.id` by `doc` (ADR 0014): deletes all rows of the photo in
+    /// the per-photo tables and writes the document in **one** transaction, then replaces the
+    /// in-memory cache. Unlike [`Storage::save_document`], fields that are now empty (e.g. no
+    /// thumbnails) leave no old rows behind. On any SQL error nothing changes and `Err` is returned.
+    pub fn replace_document(&self, doc: &UnifiedDocument) -> anyhow::Result<()> {
+        let mut sql = String::from(".bail on\n.timeout 10000\nBEGIN IMMEDIATE;\n");
+        let id = escape_sql(&doc.id);
+        sql.push_str(&format!("DELETE FROM photos WHERE id = '{}';\n", id));
+        for table in PER_PHOTO_TABLES {
+            sql.push_str(&format!("DELETE FROM {} WHERE photo_id = '{}';\n", table, id));
+        }
+        sql.push_str(&document_sql(doc));
+        sql.push_str(PERSONS_FIXUP_SQL);
+        sql.push_str("COMMIT;\n");
+
+        let mut child = Command::new("sqlite3")
+            .arg(&self.db_path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| anyhow::anyhow!("cannot start sqlite3: {}", e))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(sql.as_bytes())?;
+        }
+        let output = child.wait_with_output()?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if !output.status.success() || !stderr.trim().is_empty() {
+            anyhow::bail!("database update failed: {}", stderr.trim());
+        }
+
+        self.remove_from_memory(&doc.id);
+        self.cache_document_in_memory(doc);
+        tracing::info!(photo_id = %doc.id, db = %self.db_path, "Document replaced in SQLite database file");
+        Ok(())
+    }
+
+    /// Drops every in-memory entry of one photo (countries are shared and stay).
+    fn remove_from_memory(&self, id: &str) {
+        self.photos.lock().unwrap().remove(id);
+        self.metadata.lock().unwrap().remove(id);
+        self.locations.lock().unwrap().remove(id);
+        self.thumbnails.lock().unwrap().remove(id);
+        self.ai_tags.lock().unwrap().remove(id);
+        self.duplicates.lock().unwrap().remove(id);
+        self.timelines.lock().unwrap().remove(id);
+        self.weather.lock().unwrap().remove(id);
+        self.ocr.lock().unwrap().remove(id);
+        self.faces.lock().unwrap().remove(id);
+        self.privacy.lock().unwrap().remove(id);
+    }
+
+    /// IDs of all stored documents, sorted.
+    pub fn document_ids(&self) -> Vec<String> {
+        self.load_existing_from_disk();
+        let mut ids: Vec<String> = self.photos.lock().unwrap().keys().cloned().collect();
+        ids.sort();
+        ids
+    }
+
+    /// Files that stored documents reference as display images: thumbnail files and redacted images.
+    pub fn referenced_files(&self) -> std::collections::HashSet<String> {
+        let mut files: std::collections::HashSet<String> = self
+            .thumbnails
+            .lock()
+            .unwrap()
+            .values()
+            .flatten()
+            .map(|t| t.path.clone())
+            .collect();
+        files.extend(
+            self.privacy
+                .lock()
+                .unwrap()
+                .values()
+                .filter_map(|p| p.redacted_image_path.clone()),
+        );
+        files
+    }
+}
+
+/// Tables with one or more rows per photo, keyed by `photo_id` (`photos` itself is keyed by `id`).
+const PER_PHOTO_TABLES: [&str; 14] = [
+    "documents_store",
+    "metadata",
+    "locations",
+    "thumbnails",
+    "ai_tags",
+    "duplicates",
+    "timelines",
+    "privacy_redactions",
+    "photos_fts",
+    "photo_embeddings",
+    "weather",
+    "ocr_texts",
+    "ocr_regions",
+    "faces",
+];
+
+/// Keeps every person pointing at an existing face (e.g. after its photo was reprocessed).
+const PERSONS_FIXUP_SQL: &str = "UPDATE persons SET representative_face_id = (SELECT id FROM faces WHERE person_id = persons.id ORDER BY rowid LIMIT 1) \
+     WHERE representative_face_id IS NULL \
+     OR representative_face_id NOT IN (SELECT id FROM faces WHERE person_id = persons.id);\n";
+
+/// SQL statements that write `doc` into the tables (insert or replace, per field with content).
+fn document_sql(doc: &UnifiedDocument) -> String {
+    let mut sql = String::new();
+    let sha256_val = doc.file.sha256.as_deref().unwrap_or("");
+    let is_redacted = if doc.privacy.as_ref().map(|p| p.is_redacted).unwrap_or(false) { 1 } else { 0 };
+    let redacted_path = doc.privacy.as_ref().and_then(|p| p.redacted_image_path.as_deref()).unwrap_or("");
+
+    sql.push_str(&format!(
+        "INSERT OR REPLACE INTO photos (id, file_path, filename, size_bytes, mime_type, sha256, is_redacted, redacted_file_path) VALUES ('{}', '{}', '{}', {}, '{}', '{}', {}, '{}');\n",
+        escape_sql(&doc.id),
+        escape_sql(&doc.file.path),
+        escape_sql(&doc.file.filename),
+        doc.file.size_bytes,
+        escape_sql(&doc.file.mime_type),
+        escape_sql(sha256_val),
+        is_redacted,
+        escape_sql(redacted_path)
+    ));
+
+    if let Ok(full_doc_json) = serde_json::to_string(doc) {
+        sql.push_str(&format!(
+            "INSERT OR REPLACE INTO documents_store (photo_id, doc_json) VALUES ('{}', '{}');\n",
+            escape_sql(&doc.id),
+            escape_sql(&full_doc_json)
+        ));
+    }
+
+    if let Some(meta) = &doc.metadata {
+        let raw_tags_json = serde_json::to_string(&meta.raw_tags).unwrap_or_else(|_| "{}".to_string());
+        sql.push_str(&format!(
+            "INSERT OR REPLACE INTO metadata (photo_id, camera_make, camera_model, lens_model, iso, focal_length, f_number, exposure_time, raw_tags) VALUES ('{}', '{}', '{}', '{}', {}, {}, {}, '{}', '{}');\n",
+            escape_sql(&doc.id),
+            escape_sql(meta.camera_make.as_deref().unwrap_or("")),
+            escape_sql(meta.camera_model.as_deref().unwrap_or("")),
+            escape_sql(meta.lens_model.as_deref().unwrap_or("")),
+            meta.iso.unwrap_or(0),
+            meta.focal_length.unwrap_or(0.0),
+            meta.f_number.unwrap_or(0.0),
+            escape_sql(meta.exposure_time.as_deref().unwrap_or("")),
+            escape_sql(&raw_tags_json)
+        ));
+    }
+
+    if let Some(loc) = &doc.location {
+        let is_gps_fuzzed = if doc.privacy.as_ref().map(|p| p.original_gps_fuzzed).unwrap_or(false) { 1 } else { 0 };
+        sql.push_str(&format!(
+            "INSERT OR REPLACE INTO locations (photo_id, latitude, longitude, altitude, country, country_code, region, county, city, local_country, local_region, local_city, local_language, is_gps_fuzzed) VALUES ('{}', {}, {}, {}, '{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}', {});\n",
+            escape_sql(&doc.id),
+            loc.latitude.unwrap_or(0.0),
+            loc.longitude.unwrap_or(0.0),
+            loc.altitude.unwrap_or(0.0),
+            escape_sql(loc.country.as_deref().unwrap_or("")),
+            escape_sql(loc.country_code.as_deref().unwrap_or("")),
+            escape_sql(loc.region.as_deref().unwrap_or("")),
+            escape_sql(loc.county.as_deref().unwrap_or("")),
+            escape_sql(loc.city.as_deref().unwrap_or("")),
+            escape_sql(loc.local_country.as_deref().unwrap_or("")),
+            escape_sql(loc.local_region.as_deref().unwrap_or("")),
+            escape_sql(loc.local_city.as_deref().unwrap_or("")),
+            escape_sql(loc.local_language.as_deref().unwrap_or("")),
+            is_gps_fuzzed
+        ));
+    }
+
+    if let Some(country) = &doc.country {
+        sql.push_str(&format!(
+            "INSERT OR REPLACE INTO countries (country_code, country_name, flag_emoji, continent, region) VALUES ('{}', '{}', '{}', '{}', '{}');\n",
+            escape_sql(&country.country_code),
+            escape_sql(&country.country_name),
+            escape_sql(&country.flag_emoji),
+            escape_sql(&country.continent),
+            escape_sql(&country.region)
+        ));
+    }
+
+    if let Some(dup) = &doc.duplicate {
+        let dup_json = serde_json::to_string(&dup.duplicates).unwrap_or_else(|_| "[]".to_string());
+        sql.push_str(&format!(
+            "INSERT OR REPLACE INTO duplicates (photo_id, sha256, phash, duplicate_ids) VALUES ('{}', '{}', '{}', '{}');\n",
+            escape_sql(&doc.id),
+            escape_sql(&dup.sha256),
+            escape_sql(dup.phash.as_deref().unwrap_or_default()),
+            escape_sql(&dup_json)
+        ));
+    }
+
+    if let Some(tl) = &doc.timeline {
+        let taken_str = tl.taken_at.map(|d| d.to_rfc3339()).unwrap_or_default();
+        let imported_str = tl.imported_at.to_rfc3339();
+        let modified_str = tl.modified_at.map(|d| d.to_rfc3339()).unwrap_or_default();
+        sql.push_str(&format!(
+            "INSERT OR REPLACE INTO timelines (photo_id, taken_at, imported_at, modified_at, resolution_source) VALUES ('{}', '{}', '{}', '{}', '{}');\n",
+            escape_sql(&doc.id),
+            escape_sql(&taken_str),
+            escape_sql(&imported_str),
+            escape_sql(&modified_str),
+            escape_sql(&tl.resolution_source)
+        ));
+    }
+
+    if let Some(p) = &doc.privacy {
+        let rules_json = serde_json::to_string(&p.applied_rules).unwrap_or_else(|_| "[]".to_string());
+        sql.push_str(&format!(
+            "INSERT OR REPLACE INTO privacy_redactions (photo_id, is_redacted, faces_redacted_count, license_plates_redacted_count, original_gps_fuzzed, redacted_image_path, applied_rules) VALUES ('{}', {}, {}, {}, {}, '{}', '{}');\n",
+            escape_sql(&doc.id),
+            if p.is_redacted { 1 } else { 0 },
+            p.faces_redacted_count,
+            p.license_plates_redacted_count,
+            if p.original_gps_fuzzed { 1 } else { 0 },
+            escape_sql(p.redacted_image_path.as_deref().unwrap_or("")),
+            escape_sql(&rules_json)
+        ));
+    }
+
+    if !doc.thumbnails.is_empty() {
+        sql.push_str(&format!(
+            "DELETE FROM thumbnails WHERE photo_id = '{}';\n",
+            escape_sql(&doc.id)
+        ));
+        for thumb in &doc.thumbnails {
+            sql.push_str(&format!(
+                "INSERT INTO thumbnails (photo_id, size_label, width, height, file_path, cache_key) VALUES ('{}', '{}', {}, {}, '{}', '{}');\n",
+                escape_sql(&doc.id),
+                escape_sql(&thumb.size_label),
+                thumb.width,
+                thumb.height,
+                escape_sql(&thumb.path),
+                escape_sql(&thumb.cache_key)
+            ));
+        }
+    }
+
+    if let Some(ai) = &doc.ai {
+        sql.push_str(&format!(
+            "DELETE FROM ai_tags WHERE photo_id = '{}';\n",
+            escape_sql(&doc.id)
+        ));
+        for tag in &ai.tags {
+            sql.push_str(&format!(
+                "INSERT INTO ai_tags (photo_id, label, confidence, model) VALUES ('{}', '{}', {}, '{}');\n",
+                escape_sql(&doc.id),
+                escape_sql(&tag.label),
+                tag.confidence,
+                escape_sql(&tag.model)
+            ));
+        }
+    }
+
+    // Full-Text Search (FTS5) Synchronization
+    let camera_make = doc.metadata.as_ref().and_then(|m| m.camera_make.as_deref()).unwrap_or("");
+    let camera_model = doc.metadata.as_ref().and_then(|m| m.camera_model.as_deref()).unwrap_or("");
+    let country = doc.location.as_ref().and_then(|l| l.country.as_deref()).unwrap_or("");
+    let local_country = doc.location.as_ref().and_then(|l| l.local_country.as_deref()).unwrap_or("");
+    let city = doc.location.as_ref().and_then(|l| l.city.as_deref()).unwrap_or("");
+    let local_city = doc.location.as_ref().and_then(|l| l.local_city.as_deref()).unwrap_or("");
+    let ai_tags_str = doc.ai.as_ref().map(|a| {
+        a.tags.iter().map(|t| t.label.as_str()).collect::<Vec<_>>().join(" ")
+    }).unwrap_or_default();
+    let raw_tags_str = doc.metadata.as_ref().map(|m| {
+        m.raw_tags.values().map(|v| v.as_str()).collect::<Vec<_>>().join(" ")
+    }).unwrap_or_default();
+    let description = doc.ai.as_ref().map(|a| a.description.as_str()).filter(|s| !s.is_empty()).or_else(|| doc.custom.get("description").and_then(|v| v.as_str())).unwrap_or("");
+    let ocr_text_str = doc.ocr.as_ref().map(|o| o.combined_text.as_str()).unwrap_or("");
+
+    sql.push_str(&format!(
+        "DELETE FROM photos_fts WHERE photo_id = '{}';\n",
+        escape_sql(&doc.id)
+    ));
+    sql.push_str(&format!(
+        "INSERT INTO photos_fts (photo_id, filename, camera_make, camera_model, country, local_country, city, local_city, ai_tags, description, raw_tags, ocr_text) VALUES ('{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}');\n",
+        escape_sql(&doc.id),
+        escape_sql(&doc.file.filename),
+        escape_sql(camera_make),
+        escape_sql(camera_model),
+        escape_sql(country),
+        escape_sql(local_country),
+        escape_sql(city),
+        escape_sql(local_city),
+        escape_sql(&ai_tags_str),
+        escape_sql(description),
+        escape_sql(&raw_tags_str),
+        escape_sql(ocr_text_str)
+    ));
+
+    // Persist dense vector embedding as SQLite BLOB if present
+    if let Some(ai) = &doc.ai {
+        if let Some(emb) = &ai.embedding {
+            let mut blob_hex = String::with_capacity(emb.len() * 8);
+            for val in emb {
+                for b in val.to_le_bytes() {
+                    use std::fmt::Write;
+                    let _ = write!(&mut blob_hex, "{:02x}", b);
+                }
+            }
+            let model = ai.tags.first().map(|t| t.model.as_str()).unwrap_or("unknown");
+            sql.push_str(&format!(
+                "INSERT OR REPLACE INTO photo_embeddings (photo_id, embedding, model) VALUES ('{}', X'{}', '{}');\n",
+                escape_sql(&doc.id),
+                blob_hex,
+                escape_sql(model)
+            ));
+        }
+    }
+
+    if let Some(w) = &doc.weather {
+        sql.push_str(&format!(
+            "INSERT OR REPLACE INTO weather (photo_id, temperature, condition, wmo_code, icon_emoji, humidity_percent, precipitation_mm, is_day) VALUES ('{}', {}, '{}', {}, '{}', {}, {}, {});\n",
+            escape_sql(&doc.id),
+            w.temperature.unwrap_or(0.0),
+            escape_sql(&w.condition),
+            w.wmo_code,
+            escape_sql(&w.icon_emoji),
+            w.humidity_percent.unwrap_or(0),
+            w.precipitation_mm.unwrap_or(0.0),
+            if w.is_day.unwrap_or(false) { 1 } else { 0 }
+        ));
+    }
+
+    if let Some(ocr) = &doc.ocr {
+        let primary_lang = ocr.primary_language.as_deref().unwrap_or("");
+        sql.push_str(&format!(
+            "INSERT OR REPLACE INTO ocr_texts (photo_id, combined_text, primary_language) VALUES ('{}', '{}', '{}');\n",
+            escape_sql(&doc.id),
+            escape_sql(&ocr.combined_text),
+            escape_sql(primary_lang)
+        ));
+        sql.push_str(&format!(
+            "DELETE FROM ocr_regions WHERE photo_id = '{}';\n",
+            escape_sql(&doc.id)
+        ));
+        for reg in &ocr.regions {
+            sql.push_str(&format!(
+                "INSERT INTO ocr_regions (photo_id, text, confidence, bbox_x, bbox_y, bbox_w, bbox_h) VALUES ('{}', '{}', {}, {}, {}, {}, {});\n",
+                escape_sql(&doc.id),
+                escape_sql(&reg.text),
+                reg.confidence,
+                reg.bbox.x,
+                reg.bbox.y,
+                reg.bbox.width,
+                reg.bbox.height
+            ));
+        }
+    }
+
+    if let Some(faces_info) = &doc.faces {
+        // Detector face IDs are only unique per photo; the row key adds the photo id (#24).
+        sql.push_str(&format!("DELETE FROM faces WHERE photo_id = '{}';\n", escape_sql(&doc.id)));
+        for face in &faces_info.faces {
+            let row_id = face_row_id(&doc.id, &face.id);
+            let emb_sql = if let Some(emb) = &face.embedding {
+                let mut hex = String::with_capacity(emb.len() * 8);
+                for v in emb {
+                    for b in v.to_le_bytes() {
+                        use std::fmt::Write;
+                        let _ = write!(&mut hex, "{:02x}", b);
+                    }
+                }
+                format!("X'{}'", hex)
+            } else {
+                "NULL".to_string()
+            };
+
+            let person_sql = face
+                .person_id
+                .as_deref()
+                .map(|p| {
+                    sql.push_str(&format!(
+                        "INSERT OR IGNORE INTO persons (id, name, representative_face_id) VALUES ('{}', '{}', '{}');\n",
+                        escape_sql(p),
+                        escape_sql(p),
+                        escape_sql(&row_id)
+                    ));
+                    format!("'{}'", escape_sql(p))
+                })
+                .unwrap_or_else(|| "NULL".to_string());
+
+            sql.push_str(&format!(
+                "INSERT OR REPLACE INTO faces (id, photo_id, bbox_x, bbox_y, bbox_w, bbox_h, confidence, embedding, person_id) VALUES ('{}', '{}', {}, {}, {}, {}, {}, {}, {});\n",
+                escape_sql(&row_id),
+                escape_sql(&doc.id),
+                face.bbox.x,
+                face.bbox.y,
+                face.bbox.width,
+                face.bbox.height,
+                face.confidence,
+                emb_sql,
+                person_sql
+            ));
+        }
+        sql.push_str(PERSONS_FIXUP_SQL);
+    }
+
+    sql
+}
+
+impl Storage {
     pub fn get_document(&self, id: &str) -> Option<UnifiedDocument> {
         // Reload from disk if not yet in memory
         let has_in_memory = { self.photos.lock().unwrap().contains_key(id) };

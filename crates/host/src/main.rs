@@ -1,6 +1,11 @@
 use flagme_host::{
-    run_server, AppConfig, DirectoryWatcher, Pipeline, PluginRuntime, Storage, WatcherConfig,
+    run_server, AppConfig, DirectoryWatcher, Pipeline, PluginRuntime, ReprocessConfig, Selection,
+    Storage, WatcherConfig,
 };
+
+/// Usage of `reprocess` (ADR 0014).
+const REPROCESS_USAGE: &str =
+    "reprocess (--all | --id <ID> ...) [--config <CONFIG>] [--workers <N>] [--dry-run]";
 use wasm_geo_models::{FileInfo, UnifiedDocument};
 use std::path::Path;
 use std::sync::Arc;
@@ -24,7 +29,76 @@ async fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 2 {
         eprintln!("Usage: flagme-host [process|stream|search|similar] <FILE|QUERY|PHOTO_ID> [--config <CONFIG>] [--limit <N>]");
+        eprintln!("       flagme-host watch <DIR> [...] | serve [...] | {}", REPROCESS_USAGE);
         std::process::exit(1);
+    }
+
+    if args[1] == "reprocess" {
+        let rest = &args[2..];
+        let mut all = false;
+        let mut ids: Vec<String> = Vec::new();
+        let mut workers = 1usize;
+        let mut dry_run = false;
+        let mut config_path = "config.yaml".to_string();
+        let usage_error = |msg: String| -> ! {
+            eprintln!("reprocess: {}", msg);
+            eprintln!("Usage: flagme-host {}", REPROCESS_USAGE);
+            std::process::exit(2);
+        };
+        let mut i = 0;
+        while i < rest.len() {
+            let value = |i: usize| rest.get(i + 1).cloned();
+            match rest[i].as_str() {
+                "--all" => all = true,
+                "--dry-run" => dry_run = true,
+                "--id" => {
+                    match value(i) {
+                        Some(v) if !v.starts_with("--") => ids.push(v),
+                        _ => usage_error("--id needs a photo id".to_string()),
+                    }
+                    i += 1;
+                }
+                "--config" => {
+                    config_path = value(i).unwrap_or_else(|| usage_error("--config needs a file".to_string()));
+                    i += 1;
+                }
+                "--workers" => {
+                    let raw = value(i).unwrap_or_default();
+                    workers = match raw.parse::<usize>() {
+                        Ok(n) if flagme_host::reprocess::WORKERS_RANGE.contains(&n) => n,
+                        _ => usage_error(format!("--workers must be an integer between 1 and 64 (got '{}')", raw)),
+                    };
+                    i += 1;
+                }
+                other => usage_error(format!("unknown argument '{}'", other)),
+            }
+            i += 1;
+        }
+        let selection = match (all, ids.is_empty()) {
+            (true, true) => Selection::All,
+            (false, false) => Selection::Ids(ids),
+            (true, false) => usage_error("use either --all or --id, not both".to_string()),
+            (false, true) => usage_error("choose the photos with --all or --id <ID>".to_string()),
+        };
+
+        let config = if Path::new(&config_path).exists() {
+            AppConfig::load_from_file(&config_path)?
+        } else {
+            AppConfig::default()
+        };
+        let storage = Arc::new(Storage::new(&config.database_path));
+        storage.init_schema()?;
+        let runtime = PluginRuntime::new(config.clone())?;
+        let pipeline = Arc::new(Pipeline::new(config, runtime, storage.clone()));
+        let report = flagme_host::reprocess::run(
+            pipeline,
+            storage,
+            &ReprocessConfig { selection, workers, dry_run },
+        );
+        if report.failed > 0 {
+            std::process::exit(1);
+        }
+        return Ok(());
     }
 
     let is_similar = args[1] == "similar";

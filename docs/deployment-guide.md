@@ -48,3 +48,10 @@ Runtime requirements on the host system: the `sqlite3` command-line tool (storag
    - **Duplicates:** files whose SHA-256 is already in `media.db` are reported as `already ingested as <id>` and **stay in the source directory** (they are not organized). Remove or archive them yourself.
    - **Settle time:** new files are processed only after they have been unchanged for `watch.settle_ms` (default **2000** ms, range 100–600000), so copies in progress are not read half-written. On slow or network disks raise it in the config (`config_2cores_4GB.yaml` uses 5000) or per run with `--settle-ms <MS>`; the command line wins over the config. An invalid value in the config is logged as a warning and the default applies; an invalid `--settle-ms` stops with exit code 2.
    - **Ignored files** (hidden, `._*`, `*.redacted.jpg`, `*.working.jpg`, `cache/`, unsupported extensions) are counted in the summary; `RUST_LOG=info` lists them.
+
+10. **Applying Changed Settings to the Library (`flagme-host reprocess`)**:
+   - After changing plugin settings (redaction style, `gps_decimal_places`, thumbnail `variants`, models), run `flagme-host reprocess --all --config config.yaml --workers <N>` instead of deleting `media.db`. `--id <ID>` (repeatable) limits it to single photos; `--dry-run` lists them and changes nothing ([ADR 0014](adr/0014-reprocess-full-pipeline.md)).
+   - Every selected photo runs through the **whole pipeline** from its original at the stored path; plan for the time of a full import. The originals must still be there and unchanged (same SHA-256); otherwise the photo is skipped.
+   - The stored document is replaced in one transaction; unreferenced thumbnails and redacted images are deleted. If a stage fails, `media.db` keeps the previous state and the photo is reported as `Failed`.
+   - Exit code `0` without failures, `1` if a photo failed, `2` for invalid arguments (`--all` and `--id` together or neither, `--workers` outside 1–64).
+   - Restart a running `serve` afterwards so that its in-memory cache shows the new metadata.
