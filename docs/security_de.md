@@ -1,0 +1,43 @@
+# Sicherheitshinweise — WASM Geo Host
+
+Stand: 2026-11-29
+
+## Einordnung
+
+Die Pipeline und die Plugins (`process`, `stream`, `watch`, `search`, `similar`) sind für den Produktivbetrieb gedacht.
+
+Das Web-Dashboard (`flagme-host serve`, Abschnitt 7 der README) ist dagegen eine **Entwicklerhilfe**: eine eingeschränkte Ansicht, um die Ergebnisse der Pipeline zu prüfen. Es ist **nicht** für den Produktivbetrieb gehärtet und nicht dafür gedacht, in einem fremden oder öffentlichen Netz erreichbar zu sein.
+
+Wer Fotos mit personenbezogenen Daten (Gesichter, Orte, Seriennummern) verarbeitet, sollte `serve` nur lokal auf dem eigenen Rechner betreiben.
+
+## Was der Host absichert
+
+- **Sandbox je Plugin:** Jedes Plugin läuft als WebAssembly-Komponente in Wasmtime mit den Capabilities (`filesystem`, `http` …) und Ressourcengrenzen (Speicher, Zeit) aus `config.yaml` ([ADR 0003](adr/0003-wasm-component-execution.md)).
+- **Thumbnails nur aus geschwärzten Bildern:** Ist `privacy-redact` mit `redact_faces` aktiv, entstehen Thumbnails nur aus dem geschwärzten Bild. Schlägt das Schwärzen fehl, gibt es kein Thumbnail. Das Original liefert der Server nie aus ([ADR 0012](adr/0012-redacted-avif-thumbnails.md)).
+- **Reihenfolge-Prüfung:** Der Host startet nicht, wenn `thumbnail` vor `privacy-redact` oder `face-detection` nach `privacy-redact` läuft.
+
+## Bekannte Einschränkungen
+
+| Bereich | Einschränkung | Stand |
+| :--- | :--- | :--- |
+| Zugriff | `serve` hat keine Anmeldung, kein TLS und keine Rechteprüfung. Mit `--bind 0.0.0.0` kann jeder im Netz alle Daten und Thumbnails abrufen. | offen |
+| GPS | `fuzz_gps` macht die Koordinaten in `locations` und auf der Karte ungenau. `metadata.raw_tags` bewahrt die Original-Metadaten verlustfrei, also auch die **exakten** EXIF-Werte `GPSLatitude`/`GPSLongitude`, und `GET /api/photos/:id` liefert sie mit aus. | bewusst ([ADR 0001](adr/0001-raw-tags-original-serial-stripping.md)) |
+| Dashboard | Dateiname, OCR-Text, Orte und Tags werden per `innerHTML` ohne Entschärfung eingefügt (Cross-Site-Scripting). Text auf einem Foto kann so als Code im Browser landen. | offen |
+| Browser-Cache | Thumbnails werden 24 h gecacht; nach einer Änderung der Schwärzung kann der Browser noch alte Thumbnails zeigen. | [#87](https://github.com/Zheng-Bote/wasm_geo-host/issues/87) |
+| Kennzeichen | Kfz-Kennzeichen werden nicht erkannt und nicht geschwärzt. | [#88](https://github.com/Zheng-Bote/wasm_geo-host/issues/88) |
+| Neuverarbeitung | Geänderte Plugin-Settings wirken nicht auf bereits erfasste Fotos; dafür müssen `media.db` und `cache/thumbnails` gelöscht werden. | [#89](https://github.com/Zheng-Bote/wasm_geo-host/issues/89) |
+| Externe Quellen | Das Dashboard lädt Tailwind und Leaflet von CDNs und Kartenkacheln von OpenStreetMap; diese Dienste sehen die Aufrufe. | offen |
+| Datenablage | `media.db`, `cache/thumbnails` und die geschwärzten Arbeitsbilder liegen unverschlüsselt im Dateisystem. | bewusst |
+
+## Empfehlungen für den Betrieb
+
+1. `serve` nur mit `--bind 127.0.0.1` starten. Für den Zugriff von einem anderen Gerät einen SSH-Tunnel nutzen (`ssh -L 8080:127.0.0.1:8080 <host>`), nicht `0.0.0.0`.
+2. Den Port nicht ins Internet weiterleiten und keinen Reverse-Proxy ohne eigene Anmeldung davorsetzen.
+3. Nur eigene Fotos und vertrauenswürdige Verzeichnisse verarbeiten.
+4. `media.db`, `cache/` und die Ziel-Verzeichnisse von `watch --target-dir` wie die Originalfotos schützen (Dateirechte, verschlüsseltes Volume, Backups).
+5. Nach einer Änderung der Schwärzung das Dashboard mit Hard-Reload (Cmd+Shift+R / Ctrl+Shift+R) neu laden, bis [#87](https://github.com/Zheng-Bote/wasm_geo-host/issues/87) behoben ist.
+6. API-Antworten und `media.db` nicht weitergeben: `raw_tags` enthalten die exakten GPS-Daten und weitere Original-Metadaten.
+
+## Sicherheitslücken melden
+
+Sicherheitslücken bitte nicht als öffentliches Issue, sondern über „Report a vulnerability“ (GitHub Security Advisories) im Repository melden.
