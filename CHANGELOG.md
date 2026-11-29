@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-29
+
 ### Breaking
 - **Plugin interface `wasmgeohost:media@0.4.0`** ([ADR 0015](docs/adr/0015-redact-plates-from-ocr.md)): `privacy-info` has the new field `plate-redaction` (`applied`, `no-plates`, `disabled`, `failed`). Components built for 0.3.0 do not load in this host; rebuild them (`make components`). Rust: `PrivacyInfo` has the field `plate_redaction`, struct literals must add it.
 - **`ocr-text` is required before `privacy-redact`** while `redact_plates` is on (the default): the host rejects other pipelines at start. All seven profiles already satisfy this; custom pipelines without `ocr-text` set `redact_plates: 'false'` or add `ocr-text`.
@@ -185,7 +187,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Spec-Driven Development (SDD) governance artifacts: Verfassung ([constitution.md](constitution.md)), PRD, Tech Spec, and Execution Plan.
   - Comprehensive user, build, and plugin developer guides.
 
-[Unreleased]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.4.0...v0.5.0
