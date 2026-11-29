@@ -100,6 +100,8 @@ fn component_config(dir: &Path) -> AppConfig {
 /// Runs the whole default pipeline through the host (components) and returns the document.
 fn run_pipeline(config: AppConfig, path: &str) -> UnifiedDocument {
     let storage = Arc::new(Storage::new(config.database_path.clone()));
+    // Saving needs the schema; failed saves are errors since storage-concurrent-save (#91).
+    storage.init_schema().unwrap();
     let runtime = PluginRuntime::new(config.clone()).unwrap();
     Pipeline::new(config, runtime, storage).process(doc(path)).unwrap()
 }

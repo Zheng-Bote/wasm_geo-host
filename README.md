@@ -371,6 +371,15 @@ cargo run -p flagme-host -- watch /media/import/ \
 flagme-host watch /media/import/ --target-dir /media/library/ --config config.yaml --once || echo "some files failed"
 ```
 
+- **Several workers, one database:** each document is saved in one transaction; a worker waits up to 10 s for another one's lock. A save that still fails is reported as `Failed` and stores nothing. Before the fix for #91, concurrent workers could lose documents or store them only partly while reporting `Processed`. Check an existing `media.db` with
+
+  ```bash
+  sqlite3 media.db "SELECT photo_id FROM documents_store WHERE photo_id NOT IN (SELECT id FROM photos);
+                    SELECT id FROM photos WHERE id NOT IN (SELECT photo_id FROM documents_store);"
+  ```
+
+  Any id it prints is incomplete; `flagme-host reprocess --all` repairs it while the original is still there (section 6b). Photos missing completely are imported by the next `watch` run over their directory.
+
 ---
 
 ### 6b. Reprocess Ingested Photos (`flagme-host reprocess`)

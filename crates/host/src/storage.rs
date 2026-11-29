@@ -63,8 +63,7 @@ impl Storage {
     pub fn init_schema(&self) -> anyhow::Result<()> {
         let migration_sql = include_str!("../migrations/20261125000000_init.sql");
 
-        match Command::new("sqlite3")
-            .arg(&self.db_path)
+        match sqlite3(&self.db_path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -98,8 +97,7 @@ impl Storage {
         }
 
         // 1. Load complete UnifiedDocuments from documents_store if available
-        if let Ok(output) = Command::new("sqlite3")
-            .arg(&self.db_path)
+        if let Ok(output) = sqlite3(&self.db_path)
             .arg("SELECT doc_json FROM documents_store;")
             .output()
         {
@@ -117,8 +115,7 @@ impl Storage {
         }
 
         // 2. Also load any rows from relational tables that might not be in documents_store
-        if let Ok(output) = Command::new("sqlite3")
-            .arg(&self.db_path)
+        if let Ok(output) = sqlite3(&self.db_path)
             .arg("-separator")
             .arg("\t")
             .arg("SELECT id, file_path, filename, size_bytes, mime_type, COALESCE(sha256, '') FROM photos;")
@@ -151,8 +148,7 @@ impl Storage {
             }
         }
 
-        if let Ok(output) = Command::new("sqlite3")
-            .arg(&self.db_path)
+        if let Ok(output) = sqlite3(&self.db_path)
             .arg("-separator")
             .arg("\t")
             .arg("SELECT country_code, country_name, flag_emoji, continent, region FROM countries;")
@@ -177,8 +173,7 @@ impl Storage {
             }
         }
 
-        if let Ok(output) = Command::new("sqlite3")
-            .arg(&self.db_path)
+        if let Ok(output) = sqlite3(&self.db_path)
             .arg("-separator")
             .arg("\t")
             .arg("SELECT photo_id, latitude, longitude, altitude, country, country_code, region, county, city, local_country, local_region, local_city, local_language FROM locations;")
@@ -271,49 +266,24 @@ impl Storage {
         }
     }
 
-    /// Persists a UnifiedDocument into the SQLite tables on disk and in memory.
+    /// Persists a UnifiedDocument into the SQLite tables on disk, then into memory. The statements
+    /// run in **one** transaction and wait for a lock held by another writer; on any SQL error
+    /// nothing of the document is stored and `Err` is returned (issue #91).
     pub fn save_document(&self, doc: &UnifiedDocument) -> anyhow::Result<()> {
-        // 1. Update In-Memory cache
+        let mut sql = String::from(TRANSACTION_START);
+        sql.push_str(&document_sql(doc));
+        sql.push_str("COMMIT;\n");
+        self.run_script(&sql)?;
+
         self.cache_document_in_memory(doc);
-
-        // 2. Persist to disk SQLite database file via SQL statements
-        let sql = document_sql(doc);
-
-        if let Ok(mut child) = Command::new("sqlite3")
-            .arg(&self.db_path)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-        {
-            if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(sql.as_bytes());
-                drop(stdin);
-            }
-            let _ = child.wait();
-        }
-
         tracing::info!(photo_id = %doc.id, db = %self.db_path, "Document persisted to SQLite database file");
         Ok(())
     }
 
-    /// Replaces everything stored for `doc.id` by `doc` (ADR 0014): deletes all rows of the photo in
-    /// the per-photo tables and writes the document in **one** transaction, then replaces the
-    /// in-memory cache. Unlike [`Storage::save_document`], fields that are now empty (e.g. no
-    /// thumbnails) leave no old rows behind. On any SQL error nothing changes and `Err` is returned.
-    pub fn replace_document(&self, doc: &UnifiedDocument) -> anyhow::Result<()> {
-        let mut sql = String::from(".bail on\n.timeout 10000\nBEGIN IMMEDIATE;\n");
-        let id = escape_sql(&doc.id);
-        sql.push_str(&format!("DELETE FROM photos WHERE id = '{}';\n", id));
-        for table in PER_PHOTO_TABLES {
-            sql.push_str(&format!("DELETE FROM {} WHERE photo_id = '{}';\n", table, id));
-        }
-        sql.push_str(&document_sql(doc));
-        sql.push_str(PERSONS_FIXUP_SQL);
-        sql.push_str("COMMIT;\n");
-
-        let mut child = Command::new("sqlite3")
-            .arg(&self.db_path)
+    /// Runs an SQL script through `sqlite3`; `Err` with its message if it cannot start, exits with
+    /// an error or writes anything to stderr.
+    fn run_script(&self, sql: &str) -> anyhow::Result<()> {
+        let mut child = sqlite3(&self.db_path)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -327,6 +297,24 @@ impl Storage {
         if !output.status.success() || !stderr.trim().is_empty() {
             anyhow::bail!("database update failed: {}", stderr.trim());
         }
+        Ok(())
+    }
+
+    /// Replaces everything stored for `doc.id` by `doc` (ADR 0014): deletes all rows of the photo in
+    /// the per-photo tables and writes the document in **one** transaction, then replaces the
+    /// in-memory cache. Unlike [`Storage::save_document`], fields that are now empty (e.g. no
+    /// thumbnails) leave no old rows behind. On any SQL error nothing changes and `Err` is returned.
+    pub fn replace_document(&self, doc: &UnifiedDocument) -> anyhow::Result<()> {
+        let mut sql = String::from(TRANSACTION_START);
+        let id = escape_sql(&doc.id);
+        sql.push_str(&format!("DELETE FROM photos WHERE id = '{}';\n", id));
+        for table in PER_PHOTO_TABLES {
+            sql.push_str(&format!("DELETE FROM {} WHERE photo_id = '{}';\n", table, id));
+        }
+        sql.push_str(&document_sql(doc));
+        sql.push_str(PERSONS_FIXUP_SQL);
+        sql.push_str("COMMIT;\n");
+        self.run_script(&sql)?;
 
         self.remove_from_memory(&doc.id);
         self.cache_document_in_memory(doc);
@@ -376,6 +364,20 @@ impl Storage {
         );
         files
     }
+}
+
+/// How long a `sqlite3` call waits for a lock held by another process, in milliseconds (issue #91).
+const BUSY_TIMEOUT_MS: u32 = 10_000;
+
+/// Start of every write script: stop at the first error (the open transaction is rolled back),
+/// wait for locks, and take the write lock at once.
+const TRANSACTION_START: &str = ".bail on\nBEGIN IMMEDIATE;\n";
+
+/// A `sqlite3` command for `db` that waits up to [`BUSY_TIMEOUT_MS`] for locks.
+fn sqlite3(db: &str) -> Command {
+    let mut cmd = Command::new("sqlite3");
+    cmd.arg("-cmd").arg(format!(".timeout {}", BUSY_TIMEOUT_MS)).arg(db);
+    cmd
 }
 
 /// Tables with one or more rows per photo, keyed by `photo_id` (`photos` itself is keyed by `id`).
@@ -796,7 +798,7 @@ impl Storage {
             "SELECT id FROM photos WHERE sha256 = '{}' LIMIT 1;",
             escape_sql(sha256_hash)
         );
-        let output = Command::new("sqlite3").arg(&self.db_path).arg(&sql).output().ok()?;
+        let output = sqlite3(&self.db_path).arg(&sql).output().ok()?;
         if !output.status.success() {
             return None;
         }
@@ -811,8 +813,7 @@ impl Storage {
             escape_sql(query)
         );
 
-        let output = Command::new("sqlite3")
-            .arg(&self.db_path)
+        let output = sqlite3(&self.db_path)
             .arg("-separator")
             .arg("\t")
             .arg(&fts_query)
@@ -850,8 +851,7 @@ impl Storage {
             escape_sql(photo_id)
         );
 
-        let output = Command::new("sqlite3")
-            .arg(&self.db_path)
+        let output = sqlite3(&self.db_path)
             .arg(&sql)
             .output()
             .ok()?;
@@ -876,8 +876,7 @@ impl Storage {
             escape_sql(target_id)
         );
 
-        let output = Command::new("sqlite3")
-            .arg(&self.db_path)
+        let output = sqlite3(&self.db_path)
             .arg("-separator")
             .arg("\t")
             .arg(&sql)

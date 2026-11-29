@@ -569,7 +569,7 @@ pub async fn process_single_file(
     let mut processed_doc = pipeline.process(doc)?;
     if processed_doc.file.sha256.as_deref() != Some(&sha256_hex) {
         processed_doc.file.sha256 = Some(sha256_hex);
-        let _ = storage.save_document(&processed_doc);
+        storage.save_document(&processed_doc)?;
     }
 
     // directory-watcher AC-4: organize the processed file into the target directory
@@ -582,7 +582,10 @@ pub async fn process_single_file(
             config.copy_only,
         )?;
         processed_doc.file.path = new_path.to_string_lossy().to_string();
-        let _ = storage.save_document(&processed_doc);
+        // storage-concurrent-save: a failed save is reported; the file has already been moved.
+        storage.save_document(&processed_doc).map_err(|e| {
+            anyhow::anyhow!("organized to {} but saving the new path failed: {}", new_path.display(), e)
+        })?;
         tracing::info!(
             from = ?file_path,
             to = ?new_path,
