@@ -388,7 +388,7 @@ Open your browser at `http://localhost:8080` to view the media dashboard.
 #### REST & GeoJSON Endpoints:
 - `GET /api/photos?page=1&limit=50`: Paginated list of unified media documents.
 - `GET /api/photos/:id`: Detailed `UnifiedDocument` JSON payload.
-- `GET /api/photos/:id/thumbnail/:size`: Thumbnail file (`image/avif` or `image/jpeg`) with `ETag` and `Cache-Control: private, max-age=86400`. Without a thumbnail file it answers `404`; it never serves the original or a placeholder ([ADR 0012](docs/adr/0012-redacted-avif-thumbnails.md)).
+- `GET /api/photos/:id/thumbnail/:size`: Thumbnail file (`image/avif` or `image/jpeg`) with `Cache-Control: private, no-cache` and an `ETag` from the SHA-256 of the file content; a matching `If-None-Match` gets `304 Not Modified`, so reprocessed thumbnails show up on the next page load ([ADR 0013](docs/adr/0013-thumbnail-cache-revalidation.md)). Without a thumbnail file it answers `404`; it never serves the original or a placeholder ([ADR 0012](docs/adr/0012-redacted-avif-thumbnails.md)).
 - `GET /api/map/markers`: GeoJSON `FeatureCollection` containing all geotagged photos with GPS Point coordinates and metadata.
 - `GET /api/search?q=:query`: FTS5 full-text search API.
 

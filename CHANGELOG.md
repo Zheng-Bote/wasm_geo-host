@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Dashboard shows the current thumbnails after reprocessing** (#87, [ADR 0013](docs/adr/0013-thumbnail-cache-revalidation.md)): `GET /api/photos/:id/thumbnail/:size` now sends `Cache-Control: private, no-cache` instead of `private, max-age=86400`, an `ETag` from the SHA-256 of the served bytes instead of the path-based `cache_key`, and answers a matching `If-None-Match` with `304 Not Modified`. Before, the browser kept showing old thumbnails (e.g. black bars after switching `privacy-redact` to `blur`) for up to 24 h. Unchanged thumbnails are not transferred again; an already open page still needs a reload.
+
 ## [0.6.0] - 2026-11-28
 
 ### Breaking

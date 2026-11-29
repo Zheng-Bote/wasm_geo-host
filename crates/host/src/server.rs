@@ -152,10 +152,37 @@ fn thumbnail_content_type(path: &str) -> &'static str {
     }
 }
 
+/// Cache policy of thumbnails: the browser may store them but must revalidate (ADR 0013).
+const THUMBNAIL_CACHE_CONTROL: &str = "private, no-cache";
+
+/// Strong ETag from the content: the first 32 hex digits of the SHA-256 of the bytes (ADR 0013).
+fn content_etag(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write;
+    let digest = Sha256::digest(bytes);
+    let mut etag = String::with_capacity(34);
+    etag.push('"');
+    for b in &digest[..16] {
+        let _ = write!(etag, "{:02x}", b);
+    }
+    etag.push('"');
+    etag
+}
+
+/// True if an `If-None-Match` value matches `etag`: `*`, or a comma-separated list containing it,
+/// compared weakly (a `W/` prefix is ignored), as RFC 9110 requires for `If-None-Match`.
+fn if_none_match_matches(value: &str, etag: &str) -> bool {
+    value.split(',').map(str::trim).any(|candidate| {
+        candidate == "*" || candidate.strip_prefix("W/").unwrap_or(candidate) == etag
+    })
+}
+
 /// GET /api/photos/:id/thumbnail/:size: Serves a thumbnail file; `404` if there is none (ADR 0012).
+/// Content ETag, `Cache-Control: private, no-cache` and `304` on a matching `If-None-Match` (ADR 0013).
 async fn get_photo_thumbnail(
     State(state): State<ServerState>,
     Path((id, size)): Path<(String, String)>,
+    request_headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
     let doc = state.storage.get_document(&id).ok_or(StatusCode::NOT_FOUND)?;
 
@@ -169,18 +196,27 @@ async fn get_photo_thumbnail(
     let bytes = std::fs::read(&thumb.path).map_err(|_| StatusCode::NOT_FOUND)?;
     let content_type = thumbnail_content_type(&thumb.path);
 
-    let etag = format!("\"{}\"", thumb.cache_key);
+    let etag = content_etag(&bytes);
 
     let mut headers = HeaderMap::new();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     headers.insert(
         header::CACHE_CONTROL,
-        HeaderValue::from_static("private, max-age=86400"),
+        HeaderValue::from_static(THUMBNAIL_CACHE_CONTROL),
     );
     if let Ok(val) = HeaderValue::from_str(&etag) {
         headers.insert(header::ETAG, val);
     }
 
+    let not_modified = request_headers
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .any(|v| if_none_match_matches(v, &etag));
+    if not_modified {
+        return Ok((StatusCode::NOT_MODIFIED, headers).into_response());
+    }
+
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     Ok((headers, bytes).into_response())
 }
 

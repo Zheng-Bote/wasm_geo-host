@@ -12,6 +12,7 @@
     "docs/adr/0009-plugin-inference-rten.md": "3ccbe6b113eee73657f8870de99c4ab393651956f653133472bde4b33b05e5f9",
     "docs/adr/0010-ai-tagging-clip.md": "cb2818e733fcfa1635d034a2acaf649da986c4ef66b69dd5d5367cb50e4537bd",
     "docs/adr/0011-working-image-pure-rust-decoders.md": "b9bea03f9717b4c3ce657e62eb0523405e81dc982ae04908f2a6d2c87790af0d",
-    "docs/adr/0012-redacted-avif-thumbnails.md": "00e9e2ca33a0d13d944ebfa91b41946a2dde0f2455df3d6e872eabf3b0889b49"
+    "docs/adr/0012-redacted-avif-thumbnails.md": "00e9e2ca33a0d13d944ebfa91b41946a2dde0f2455df3d6e872eabf3b0889b49",
+    "docs/adr/0013-thumbnail-cache-revalidation.md": "acce9b814a02606d781264bc8054bc2be345adf5cb1b60db358bf7149c6c9a99"
   }
 }

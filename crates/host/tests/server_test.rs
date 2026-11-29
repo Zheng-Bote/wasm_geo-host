@@ -101,14 +101,14 @@ fn test_embedded_web_ui_ac2_rest_media_endpoints() {
             .unwrap();
         let res_thumb = app.clone().oneshot(req_thumb).await.unwrap();
         assert_eq!(res_thumb.status(), StatusCode::OK);
+        // Cache-Control and ETag from the content since ADR 0013 (thumbnail-cache-revalidation).
         assert_eq!(
             res_thumb.headers().get("cache-control").unwrap(),
-            "private, max-age=86400"
+            "private, no-cache"
         );
-        assert_eq!(
-            res_thumb.headers().get("etag").unwrap(),
-            "\"etag-key-123\""
-        );
+        let etag = res_thumb.headers().get("etag").unwrap().to_str().unwrap();
+        assert_eq!(etag.len(), 34);
+        assert_ne!(etag, "\"etag-key-123\"");
 
         let _ = fs::remove_dir_all(&temp_dir);
     });
