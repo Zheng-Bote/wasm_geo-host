@@ -106,8 +106,7 @@ fn import(tag: &str, files: &[(&str, Vec<u8>)], c: &Cfg) -> (PathBuf, Vec<(Strin
         std::fs::write(photos.join(name), bytes).unwrap();
     }
     write_config(&dir, c);
-    // One worker: concurrent imports can lose documents in media.db (#91).
-    let out = host(&dir, &["watch", photos.to_str().unwrap(), "--config", "config.yaml", "--once", "--workers", "1"]);
+    let out = host(&dir, &["watch", photos.to_str().unwrap(), "--config", "config.yaml", "--once"]);
     assert!(out.status.success(), "import failed: {}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let ids = sql(&dir, "SELECT filename, id FROM photos ORDER BY filename;")
         .lines()
