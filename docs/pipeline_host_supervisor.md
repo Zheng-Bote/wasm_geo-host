@@ -186,7 +186,8 @@ Real output of `flagme-host stream Examples/sample.jpg --config config.yaml` (20
     "applied_rules": [
       "fuzzed_gps_precision_2_decimals"
     ],
-    "face_redaction": "no_faces"
+    "face_redaction": "no_faces",
+    "plate_redaction": "no_plates"
   },
   "custom": {}
 }

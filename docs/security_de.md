@@ -24,7 +24,7 @@ Wer Fotos mit personenbezogenen Daten (Gesichter, Orte, Seriennummern) verarbeit
 | GPS | `fuzz_gps` macht die Koordinaten in `locations` und auf der Karte ungenau. `metadata.raw_tags` bewahrt die Original-Metadaten verlustfrei, also auch die **exakten** EXIF-Werte `GPSLatitude`/`GPSLongitude`, und `GET /api/photos/:id` liefert sie mit aus. | bewusst ([ADR 0001](adr/0001-raw-tags-original-serial-stripping.md)) |
 | Dashboard | Dateiname, OCR-Text, Orte und Tags werden per `innerHTML` ohne Entschärfung eingefügt (Cross-Site-Scripting). Text auf einem Foto kann so als Code im Browser landen. | offen |
 | Browser-Cache | Thumbnails gehen mit `Cache-Control: private, no-cache` und einem ETag aus dem Inhalt hinaus; der Browser fragt bei jedem Seitenaufruf nach. Eine bereits geöffnete Seite zeigt geänderte Thumbnails erst nach dem Neuladen. | behoben ([#87](https://github.com/Zheng-Bote/wasm_geo-host/issues/87), [ADR 0013](adr/0013-thumbnail-cache-revalidation.md)) |
-| Kennzeichen | Kfz-Kennzeichen werden nicht erkannt und nicht geschwärzt. | [#88](https://github.com/Zheng-Bote/wasm_geo-host/issues/88) |
+| Kennzeichen | `privacy-redact` schwärzt Kennzeichen, die `ocr-text` lesen kann (Text aus 3–10 Buchstaben und Ziffern). Sehr kleine, unscharfe oder verdeckte Kennzeichen bleiben sichtbar; Kennzeichen nur aus Ziffern oder nur aus Buchstaben werden nicht erkannt. | teilweise behoben ([#88](https://github.com/Zheng-Bote/wasm_geo-host/issues/88), [ADR 0015](adr/0015-redact-plates-from-ocr.md)); Restrisiko |
 | Neuverarbeitung | Geänderte Plugin-Settings wirken nicht auf bereits erfasste Fotos; dafür müssen `media.db` und `cache/thumbnails` gelöscht werden. | [#89](https://github.com/Zheng-Bote/wasm_geo-host/issues/89) |
 | Externe Quellen | Das Dashboard lädt Tailwind und Leaflet von CDNs und Kartenkacheln von OpenStreetMap; diese Dienste sehen die Aufrufe. | offen |
 | Datenablage | `media.db`, `cache/thumbnails` und die geschwärzten Arbeitsbilder liegen unverschlüsselt im Dateisystem. | bewusst |
@@ -37,6 +37,7 @@ Wer Fotos mit personenbezogenen Daten (Gesichter, Orte, Seriennummern) verarbeit
 4. `media.db`, `cache/` und die Ziel-Verzeichnisse von `watch --target-dir` wie die Originalfotos schützen (Dateirechte, verschlüsseltes Volume, Backups).
 5. Nach einer Änderung der Schwärzung und erneuter Verarbeitung das Dashboard neu laden; eine schon geöffnete Seite zeigt sonst noch die alten Thumbnails.
 6. API-Antworten und `media.db` nicht weitergeben: `raw_tags` enthalten die exakten GPS-Daten und weitere Original-Metadaten.
+7. Bestände aus Läufen vor ADR 0015 mit `flagme-host reprocess --all` neu verarbeiten, damit auch ihre Kennzeichen geschwärzt werden. Der erkannte Kennzeichentext bleibt in `doc.ocr` und im Volltextindex.
 
 ## Sicherheitslücken melden
 

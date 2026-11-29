@@ -506,6 +506,7 @@ fn document_to_wit(d: m::UnifiedDocument) -> w::Document {
             redacted_image_path: x.redacted_image_path,
             applied_rules: x.applied_rules,
             face_redaction: x.face_redaction.map(face_redaction_to_wit),
+            plate_redaction: x.plate_redaction.map(plate_redaction_to_wit),
         }),
         custom_json: serde_json::to_string(&d.custom).unwrap_or_else(|_| "{}".to_string()),
     }
@@ -643,6 +644,7 @@ fn document_from_wit(d: w::Document) -> PluginResult<m::UnifiedDocument> {
             redacted_image_path: x.redacted_image_path,
             applied_rules: x.applied_rules,
             face_redaction: x.face_redaction.map(face_redaction_from_wit),
+            plate_redaction: x.plate_redaction.map(plate_redaction_from_wit),
         }),
         custom,
     })
@@ -663,5 +665,23 @@ fn face_redaction_from_wit(f: w::FaceRedaction) -> m::FaceRedaction {
         w::FaceRedaction::NoFaces => m::FaceRedaction::NoFaces,
         w::FaceRedaction::Disabled => m::FaceRedaction::Disabled,
         w::FaceRedaction::Failed => m::FaceRedaction::Failed,
+    }
+}
+
+fn plate_redaction_to_wit(f: m::PlateRedaction) -> w::PlateRedaction {
+    match f {
+        m::PlateRedaction::Applied => w::PlateRedaction::Applied,
+        m::PlateRedaction::NoPlates => w::PlateRedaction::NoPlates,
+        m::PlateRedaction::Disabled => w::PlateRedaction::Disabled,
+        m::PlateRedaction::Failed => w::PlateRedaction::Failed,
+    }
+}
+
+fn plate_redaction_from_wit(f: w::PlateRedaction) -> m::PlateRedaction {
+    match f {
+        w::PlateRedaction::Applied => m::PlateRedaction::Applied,
+        w::PlateRedaction::NoPlates => m::PlateRedaction::NoPlates,
+        w::PlateRedaction::Disabled => m::PlateRedaction::Disabled,
+        w::PlateRedaction::Failed => m::PlateRedaction::Failed,
     }
 }

@@ -317,6 +317,8 @@ fn test_ac7_privacy_redact_warns_without_face_result() {
     let plugin = PrivacyRedactPlugin::with_settings(PrivacySettings {
         fuzz_gps: false,
         strip_serial_numbers: false,
+        // This test is about faces; plates have their own warning (ADR 0015, redact-plates AC-3).
+        redact_plates: false,
         output_dir: dir.join("out").to_string_lossy().to_string(),
         ..Default::default()
     });

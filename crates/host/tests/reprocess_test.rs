@@ -59,6 +59,8 @@ plugins:
     capabilities: ['filesystem']
     settings:
       style: '{style}'
+      # no ocr-text in this pipeline (ADR 0015)
+      redact_plates: 'false'
       fuzz_gps: 'true'
       gps_decimal_places: '{decimals}'
       output_dir: '{cache}/thumbnails'

@@ -16,15 +16,25 @@ pub fn pixel_source(doc: &UnifiedDocument) -> &str {
     doc.working_image.as_ref().map_or(doc.file.path.as_str(), |w| w.path.as_str())
 }
 
-/// Image a plugin may use for images that are shown, e.g. thumbnails (ADR 0012): the redacted
-/// image if faces were redacted, `None` if redaction was required but failed (fail closed),
-/// otherwise the working image ([`pixel_source`]).
+/// Image a plugin may use for images that are shown, e.g. thumbnails (ADR 0012, ADR 0015):
+/// `None` if face or plate redaction was required but failed (fail closed), the redacted image if
+/// faces or plates were redacted, otherwise the working image ([`pixel_source`]).
 pub fn display_source(doc: &UnifiedDocument) -> Option<&str> {
-    match doc.privacy.as_ref().and_then(|p| p.face_redaction) {
-        Some(FaceRedaction::Applied) => doc.privacy.as_ref()?.redacted_image_path.as_deref(),
-        Some(FaceRedaction::Failed) => None,
-        _ => Some(pixel_source(doc)),
+    let Some(privacy) = doc.privacy.as_ref() else {
+        return Some(pixel_source(doc));
+    };
+    if privacy.face_redaction == Some(FaceRedaction::Failed)
+        || privacy.plate_redaction == Some(PlateRedaction::Failed)
+    {
+        return None;
     }
+    if privacy.face_redaction == Some(FaceRedaction::Applied)
+        || privacy.plate_redaction == Some(PlateRedaction::Applied)
+    {
+        // Redacted but no image recorded: show nothing rather than the unredacted one.
+        return privacy.redacted_image_path.as_deref();
+    }
+    Some(pixel_source(doc))
 }
 
 #[derive(Debug)]

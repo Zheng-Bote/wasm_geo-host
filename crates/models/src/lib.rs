@@ -243,6 +243,20 @@ pub enum FaceRedaction {
     Failed,
 }
 
+/// Result of the licence plate redaction step of `privacy-redact` (ADR 0015).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PlateRedaction {
+    /// Plates found in the OCR regions and redacted; `redacted_image_path` is the redacted image.
+    Applied,
+    /// OCR result present, but no region looks like a licence plate.
+    NoPlates,
+    /// `redact_plates: false`.
+    Disabled,
+    /// Redaction was required but could not be done (no OCR result, write failed); no image may be shown.
+    Failed,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct PrivacyInfo {
     pub is_redacted: bool,
@@ -256,6 +270,9 @@ pub struct PrivacyInfo {
     /// `None`: unknown (documents of earlier runs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub face_redaction: Option<FaceRedaction>,
+    /// `None`: unknown (documents of earlier runs, ADR 0015).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plate_redaction: Option<PlateRedaction>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]

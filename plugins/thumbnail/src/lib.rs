@@ -223,7 +223,15 @@ impl Plugin for ThumbnailPlugin {
         let path = doc.file.path.clone();
         let warn = |msg: String| ctx.capabilities.log("warn", &format!("thumbnail: {}", msg));
         let Some(source) = flagme_sdk::display_source(&doc).map(str::to_string) else {
-            warn(format!("'{}': faces could not be redacted; no thumbnails (ADR 0012)", path));
+            let privacy = doc.privacy.as_ref();
+            let faces = privacy.and_then(|p| p.face_redaction) == Some(flagme_sdk::FaceRedaction::Failed);
+            let plates = privacy.and_then(|p| p.plate_redaction) == Some(flagme_sdk::PlateRedaction::Failed);
+            let what = match (faces, plates) {
+                (true, true) => "faces and licence plates",
+                (false, true) => "licence plates",
+                _ => "faces",
+            };
+            warn(format!("'{}': {} could not be redacted; no thumbnails (ADR 0012, ADR 0015)", path, what));
             doc.thumbnails = Vec::new();
             return Ok(doc);
         };
