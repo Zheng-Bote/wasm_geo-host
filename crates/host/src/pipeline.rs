@@ -21,8 +21,18 @@ impl Pipeline {
         }
     }
 
-    /// Run the full pipeline for an input media document.
-    pub fn process(&self, mut doc: UnifiedDocument) -> anyhow::Result<UnifiedDocument> {
+    /// Run the full pipeline for an input media document and persist the result.
+    pub fn process(&self, doc: UnifiedDocument) -> anyhow::Result<UnifiedDocument> {
+        let doc = self.run(doc)?;
+
+        // Persist final document into database
+        self.storage.save_document(&doc)?;
+        tracing::info!(photo_id = %doc.id, "Document persisted successfully");
+        Ok(doc)
+    }
+
+    /// Runs all pipeline stages without persisting; `Err` if a stage fails.
+    pub fn run(&self, mut doc: UnifiedDocument) -> anyhow::Result<UnifiedDocument> {
         let total_start = Instant::now();
         tracing::info!(
             photo_id = %doc.id,
@@ -55,14 +65,11 @@ impl Pipeline {
             }
         }
 
-        // Persist final document into database
-        self.storage.save_document(&doc)?;
-
         let total_elapsed = total_start.elapsed();
         tracing::info!(
             photo_id = %doc.id,
             duration_ms = total_elapsed.as_millis(),
-            "Pipeline finished and document persisted successfully"
+            "Pipeline finished"
         );
 
         Ok(doc)

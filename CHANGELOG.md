@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`flagme-host reprocess`** (#89, [ADR 0014](docs/adr/0014-reprocess-full-pipeline.md)): applies the current configuration to photos already in `media.db` — `--all` or `--id <ID>` (repeatable), `--workers <N>` (1–64, default 1), `--dry-run`. Each photo runs through the whole pipeline from its original (stored path, same SHA-256, otherwise skipped) and its stored document is **replaced** in one transaction; thumbnails and redacted images no document references any more are deleted. If a stage fails, `media.db` keeps the previous state. One line per photo, a summary, exit code `0`/`1` (a photo failed)/`2` (invalid arguments). Before, settings changes required deleting `media.db` and importing everything again.
+
 ### Fixed
 - **Dashboard shows the current thumbnails after reprocessing** (#87, [ADR 0013](docs/adr/0013-thumbnail-cache-revalidation.md)): `GET /api/photos/:id/thumbnail/:size` now sends `Cache-Control: private, no-cache` instead of `private, max-age=86400`, an `ETag` from the SHA-256 of the served bytes instead of the path-based `cache_key`, and answers a matching `If-None-Match` with `304 Not Modified`. Before, the browser kept showing old thumbnails (e.g. black bars after switching `privacy-redact` to `blur`) for up to 24 h. Unchanged thumbnails are not transferred again; an already open page still needs a reload.
 

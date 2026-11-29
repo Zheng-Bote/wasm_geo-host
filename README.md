@@ -29,6 +29,7 @@
   - [4. Full-Text Search FTS5 (`flagme-host search`)](#4-full-text-search-fts5-flagme-host-search)
   - [5. Vector Similarity Search (`flagme-host similar`)](#5-vector-similarity-search-flagme-host-similar)
   - [6. Directory Watcher & Batch Ingest (`flagme-host watch`)](#6-directory-watcher-batch-ingest-flagme-host-watch)
+  - [6b. Reprocess Ingested Photos (`flagme-host reprocess`)](#6b-reprocess-ingested-photos-flagme-host-reprocess)
   - [7. Embedded Web Dashboard & REST/GeoJSON API (`flagme-host serve`)](#7-embedded-web-dashboard-restgeojson-api-flagme-host-serve)
     - [REST & GeoJSON Endpoints:](#rest-geojson-endpoints)
 - [Dual-Mode & Advanced Pipeline Execution Models](#dual-mode-advanced-pipeline-execution-models)
@@ -369,6 +370,32 @@ cargo run -p flagme-host -- watch /media/import/ \
 ```bash
 flagme-host watch /media/import/ --target-dir /media/library/ --config config.yaml --once || echo "some files failed"
 ```
+
+---
+
+### 6b. Reprocess Ingested Photos (`flagme-host reprocess`)
+
+Applies the **current** configuration to photos that are already in `media.db`, e.g. after changing `privacy-redact.style`, `gps_decimal_places` or the thumbnail `variants` ([ADR 0014](docs/adr/0014-reprocess-full-pipeline.md)):
+
+```bash
+flagme-host reprocess --all --config config.yaml --workers 4
+flagme-host reprocess --id doc_36931b943728 --id doc_ede90d2409c7 --config config.yaml
+flagme-host reprocess --all --config config.yaml --dry-run
+```
+
+- **Selection:** `--all` or one or more `--id <ID>` (exactly one of both). `--workers <N>` (1–64, default 1) processes photos in parallel; `--dry-run` only lists what would happen and changes nothing.
+- **Whole pipeline from the original:** each photo runs through all stages again, read from its stored path; the document id stays. There is no selection of single plugins, because plugins change fields of earlier stages (e.g. `privacy-redact` rounds the coordinates).
+- **Replaced, not merged:** the stored document is replaced in one database transaction; results that are now empty (e.g. fewer thumbnails) leave no old rows. Thumbnail files and redacted images that no document references any more are deleted.
+- **Skipped:** a photo whose original is missing, empty or changed (SHA-256 differs) stays unchanged. **Failed:** if a stage fails, `media.db` keeps the previous state and nothing is deleted; files a stage wrote before the failure keep their new content.
+- **Output:** one line per photo and a summary on stdout; exit code `0`, or `1` if a photo failed; invalid arguments exit with `2`.
+
+```text
+[reprocess] Processed 'apollo11.jpg' (doc_36931b943728)
+[reprocess] Skipped 'IMG_0399.jpg' (doc_a32fabb4eb92): original not found at /media/library/2026/11/IMG_0399.jpg
+[reprocess] 2 photos: 1 processed, 1 skipped, 0 failed
+```
+
+The run takes as long as importing the photos again. A running `serve` shows changed metadata only after a restart; changed thumbnails appear on the next page load ([ADR 0013](docs/adr/0013-thumbnail-cache-revalidation.md)).
 
 ---
 
