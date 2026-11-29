@@ -1,6 +1,6 @@
 ---
 status: active
-release: 0.6.0
+release: 0.7.0
 ---
 <!--
 Gliederung: arc42-Template 9.1, © Dr. Peter Hruschka, Dr. Gernot Starke und Mitwirkende, https://arc42.org
@@ -18,7 +18,7 @@ Gliederung nach dem [arc42](https://arc42.org)-Template 9.1 (© Dr. Peter Hrusch
 
 WASM Geo Host (`flagme-host`) ist eine erweiterbare Medienverarbeitungsplattform in Rust. Sie reicht Fotos als `UnifiedDocument` durch eine konfigurierbare Pipeline von Plugins und speichert das Ergebnis in SQLite (Quelle: `docs/archive/prd/wasm-geo-host.md:26`).
 
-Die Plugins in Release 0.6.0 und ihre Aufgaben (Quelle: `README.md`, Abschnitt *Included Plugins*):
+Die Plugins in Release 0.7.0 und ihre Aufgaben (Quelle: `README.md`, Abschnitt *Included Plugins*):
 
 | Plugin | Aufgabe |
 |---|---|
@@ -164,8 +164,11 @@ flowchart TB
     Main["main.rs (CLI)"] --> Config["config.rs (AppConfig)"]
     Main --> Pipeline["pipeline.rs (Pipeline)"]
     Main --> Watcher["watcher.rs (DirectoryWatcher)"]
+    Main --> Reprocess["reprocess.rs (reprocess)"]
     Main --> Server["server.rs (Axum, rust-embed)"]
     Watcher --> Pipeline
+    Reprocess --> Pipeline
+    Reprocess --> Storage
     Pipeline --> Runtime["runtime.rs (PluginRuntime)"]
     Pipeline --> Storage["storage.rs (Storage)"]
     Runtime --> Component["component.rs (ComponentEngine)"]
@@ -178,10 +181,11 @@ flowchart TB
 | `PluginRuntime` | lädt jedes aktivierte Plugin der Pipeline aus `path` oder `<plugin_dir>/flagme_plugin_<name>.wasm`, prüft den `name`-Export, hält den gemeinsamen KV-Speicher im Arbeitsspeicher | `crates/host/src/runtime.rs:30-57`, `crates/host/src/config.rs:203` |
 | `ComponentEngine` | Wasmtime-Engine, Linker (WASI + `host-capabilities`), Epoch-Ticker; `Store` je Aufruf mit Speichergrenze und Zeitgrenze | `crates/host/src/component.rs:23`, `:34`, `:43`, `:163-179` |
 | `CapabilityManager` | prüft die Grants (`filesystem`, `http`, `kv`, `secrets`) und führt den Zugriff aus | `crates/host/src/capabilities.rs` |
-| `Pipeline` | ruft die Stufen in der Reihenfolge von `config.pipeline` auf und speichert das Ergebnis | `crates/host/src/pipeline.rs:25-59` |
-| `Storage` | Schema aus `migrations/20261125000000_init.sql`: relationale Tabellen, FTS5 `photos_fts`, `photo_embeddings`, `documents_store` | `crates/host/src/storage.rs:63-64`, `crates/host/migrations/20261125000000_init.sql` |
+| `Pipeline` | ruft die Stufen in der Reihenfolge von `config.pipeline` auf (`run`) und speichert das Ergebnis (`process`) | `crates/host/src/pipeline.rs` (`run`, `process`) |
+| `Storage` | Schema aus `migrations/20261125000000_init.sql`: relationale Tabellen, FTS5 `photos_fts`, `photo_embeddings`, `documents_store`. Jedes Dokument wird in einer Transaktion gespeichert, jeder `sqlite3`-Aufruf wartet bis zu 10 s auf Sperren, Fehler werden gemeldet (seit 0.7.0, #91); `replace_document` ersetzt alle Zeilen eines Fotos (ADR 0014) | `crates/host/src/storage.rs` (`save_document`, `replace_document`, `run_script`), `crates/host/migrations/20261125000000_init.sql` |
 | `DirectoryWatcher` | `notify`-Ereignisse mit Wartezeit bis zum fertigen Schreiben (`watch.settle_ms`, seit 0.6.0), Worker-Pool, Duplikatsprüfung über SHA-256, Einordnen in die Zielbibliothek, Zusammenfassung des ersten Scans und `--once` (seit 0.6.0) | `crates/host/src/watcher.rs` (`run`, `debounce`, `process_single_file`) |
-| Web-Server | REST- und GeoJSON-Routen, eingebettete Web-Oberfläche | `crates/host/src/server.rs:29`, `:73-77`, `:300` |
+| Reprocess | verarbeitet gespeicherte Fotos mit der aktuellen Konfiguration neu: ganze Pipeline aus dem Original, Dokument ersetzen, nicht mehr referenzierte Anzeige-Dateien löschen (ADR 0014, seit 0.7.0) | `crates/host/src/reprocess.rs` (`run`, `reprocess_one`) |
+| Web-Server | REST- und GeoJSON-Routen, eingebettete Web-Oberfläche als Entwicklerhilfe; Thumbnails mit ETag aus dem Inhalt und Revalidierung (ADR 0013, seit 0.7.0) | `crates/host/src/server.rs:29`, `:73-77`, `:300` |
 
 ## Ebene 3 {#_level_3}
 
@@ -191,7 +195,7 @@ offen: keine weitere Verfeinerung nötig, solange keine Quelle sie verlangt.
 
 **Ein Foto verarbeiten** (`flagme-host process <FILE>`; `stream` nimmt denselben Weg)
 
-Quelle: `crates/host/src/main.rs`, `crates/host/src/pipeline.rs:25-59`, `crates/host/src/component.rs`, `docs/pipeline_host_supervisor.md` §1.
+Quelle: `crates/host/src/main.rs`, `crates/host/src/pipeline.rs` (`process`, `run`), `crates/host/src/component.rs`, `docs/pipeline_host_supervisor.md` §1.
 
 ```mermaid
 sequenceDiagram
@@ -249,7 +253,36 @@ sequenceDiagram
     Wk-->>W: "letzte Datei des ersten Scans: genau eine Zusammenfassung"
 ```
 
-Mit `--once` gibt es keinen Beobachter und keinen Entpreller: Der erste Scan wird verarbeitet, die Zusammenfassung endet auf `done`, und der Exit-Code ist 1, wenn eine Datei fehlschlug (seit 0.6.0).
+Mit `--once` gibt es keinen Beobachter und keinen Entpreller: Der erste Scan wird verarbeitet, die Zusammenfassung endet auf `done`, und der Exit-Code ist 1, wenn eine Datei fehlschlug (seit 0.6.0). Mehrere Worker speichern gleichzeitig; jeder wartet auf die Sperre des anderen, und ein gescheitertes Speichern ergibt eine `Failed`-Zeile (seit 0.7.0, #91).
+
+**Bestand neu verarbeiten** (`flagme-host reprocess --all | --id <ID>`)
+
+Quelle: `crates/host/src/reprocess.rs`, `crates/host/src/storage.rs` (`replace_document`), ADR 0014, `docs/archive/prd/reprocess.md`.
+
+```mermaid
+sequenceDiagram
+    actor Nutzer
+    participant R as "reprocess"
+    participant S as "Storage"
+    participant FS as "Original / Anzeige-Dateien"
+    participant P as "Pipeline"
+    Nutzer->>R: "reprocess --all --config config.yaml"
+    R->>S: "document_ids() / get_document(id)"
+    R->>FS: "Original am gespeicherten Pfad lesen, SHA-256 vergleichen"
+    alt "fehlt oder geändert"
+        R-->>Nutzer: "Zeile Skipped …"
+    else "passt"
+        R->>P: "run(neues Dokument mit gespeicherter ID)"
+        alt "Stufe bricht ab"
+            R-->>Nutzer: "Zeile Failed …, media.db unverändert"
+        else "Erfolg"
+            R->>S: "replace_document: alle Zeilen löschen und neu schreiben, eine Transaktion"
+            R->>FS: "nicht mehr referenzierte Thumbnails und geschwärzte Bilder löschen"
+            R-->>Nutzer: "Zeile Processed …"
+        end
+    end
+    R-->>Nutzer: "Zusammenfassung, Exit-Code 0/1"
+```
 
 # Verteilungssicht {#section-deployment-view}
 
@@ -325,6 +358,8 @@ offen: keine weiteren Infrastrukturelemente belegt.
 | [0010](adr/0010-ai-tagging-clip.md) | `ai-tagging` nutzt den Bildteil von CLIP ViT-B/32 (int8, MIT) als Modelldatei über `make models` (Ausnahme von der 16-MB-Grenze aus 0009), Schlagwörter aus fester Liste ohne Personenmerkmale, keine Bildbeschreibung. (Seit 0.4.0.) |
 | [0011](adr/0011-working-image-pure-rust-decoders.md) | `image-convert` schreibt direkt nach `metadata` ein aufrechtes JPEG-Arbeitsbild (ohne EXIF/GPS, mit ICC), das alle Bild-Plugins über `pixel_source` lesen; fertige JPEGs ohne Drehung werden nicht neu kodiert. Decoder: `image`, `heic-rs` (=0.1.5), `oxideav-avif` (=0.0.18), alle in reinem Rust im Gast. WIT `@0.3.0`. (Seit 0.5.0.) |
 | [0012](adr/0012-redacted-avif-thumbnails.md) | `thumbnail` läuft nach `privacy-redact` und liest über `display_source` das geschwärzte Bild; scheitert das Schwärzen (`face_redaction = failed`), entstehen keine Thumbnails (fail closed). Der Host lehnt eine andere Reihenfolge ab. Der Server liefert nur Thumbnail-Dateien (`404` statt Original oder Ersatzbild, `private`). Thumbnails sind AVIF (`oxideav-avif`), `format: jpeg` wählbar. (Seit 0.5.0.) |
+| [0013](adr/0013-thumbnail-cache-revalidation.md) | Thumbnails gehen mit einem ETag aus dem SHA-256 ihres Inhalts und `Cache-Control: private, no-cache` hinaus; ein passendes `If-None-Match` ergibt `304`. Ersetzt in 0012 nur die Zeile zu `max-age`. |
+| [0014](adr/0014-reprocess-full-pipeline.md) | `reprocess` lässt die ganze Pipeline aus dem Original laufen und ersetzt das gespeicherte Dokument in einer Transaktion; keine Auswahl einzelner Plugins, weil Plugins Felder früherer Stufen ändern (GPS). |
 
 # Qualitätsanforderungen {#section-quality-scenarios}
 
@@ -347,6 +382,8 @@ Die Qualitätsanforderungen konkretisieren die vier Qualitätsziele aus Abschnit
 | 3 Erweiterbarkeit | Ein neues Plugin implementiert `Plugin` und ruft `export_plugin!` auf. | Der Host lädt die Komponente aus `plugin_dir`, ohne selbst neu gebaut zu werden. | `wasm-component-runtime` AC-1/AC-2, `crates/host/tests/component_runtime_test.rs` |
 | 4 Nachvollziehbarkeit | Ein Plugin warnt während `process`. | Die Warnung steht mit dem Plugin-Namen auf stderr. stdout enthält nur das Dokument-JSON. | `wasm-geo-host` AC-10, `crates/host/tests/logging_test.rs` |
 | 4 Nachvollziehbarkeit | `flagme-host watch` verarbeitet einen Importordner mit neuen Bildern, schon vorhandenen Bildern und versteckten Dateien. | Jede Datei hat eine Zeile auf stdout, Duplikate nennen das vorhandene Dokument. Nach dem ersten Scan zählt genau eine Zusammenfassung alle Fälle. Mit `--once` zeigt der Exit-Code, ob eine Datei fehlschlug. | `watch-summary` AC-1, AC-2, AC-4, `crates/host/tests/watch_summary_test.rs` (seit 0.6.0) |
+| 2 Korrektheit der Daten | `flagme-host watch` importiert mit vier Workern viele Dateien gleichzeitig. | Jedes Dokument steht vollständig in `media.db`; ein Speichern, das trotz Wartezeit scheitert, ergibt eine `Failed`-Zeile und hinterlässt nichts. | `storage-concurrent-save` AC-1 bis AC-3, `crates/host/tests/storage_concurrent_save_test.rs` (seit 0.7.0) |
+| 1 Sicherheit und Isolation | Nach einem Wechsel von `privacy-redact.style` oder `gps_decimal_places` wird der Bestand mit `reprocess` neu verarbeitet. | Schwärzung und Koordinaten entsprechen den neuen Settings, berechnet aus dem Original; nicht mehr referenzierte Thumbnails sind gelöscht; der Browser zeigt beim nächsten Seitenaufruf die neuen Thumbnails. | `reprocess` AC-1 bis AC-3, `thumbnail-cache-revalidation` AC-1, AC-3, `crates/host/tests/reprocess_test.rs`, `crates/host/tests/thumbnail_cache_test.rs` (seit 0.7.0) |
 
 # Risiken und technische Schulden {#section-technical-risks}
 
@@ -388,13 +425,20 @@ Die Punkte 9–11 sind mit 0.4.0 hinzugekommen; ihre Einordnung am Ende hat der 
 13. **Ungeschwärztes Arbeitsbild im Cache** (Ziel 1, neu in 0.5.0; die Thumbnails sind seit ADR 0012 geschwärzt): `cache/working` enthält je umgewandeltem Foto eine ungeschwärzte JPEG-Kopie ohne EXIF/GPS. Sie ist so schutzbedürftig wie das Original und wird beim Löschen von Fotos nicht entfernt (Quelle: ADR 0011, PRD `image-convert`, *Nicht-Ziele*).
 
 14. **Laufzeit der AVIF-Thumbnails** (neu in 0.5.0): AVIF kostet im Gast ≈ 2,2 s je Foto für 128/512/1024 px, 2048 px ≈ 9,4 s; die Profile enden deshalb bei 1024 px, `format: jpeg` bleibt als Ausweg (Quelle: ADR 0012).
-15. **Ungeschwärzte Thumbnails aus älteren Läufen** (Ziel 1, neu in 0.5.0): Dokumente vor ADR 0012 behalten ihre JPEG-Thumbnails aus dem Original, bis sie neu verarbeitet werden (Quelle: PRD `redacted-avif-thumbnails`, *Nicht-Ziele*).
+15. **Ungeschwärzte Thumbnails aus älteren Läufen** (Ziel 1, neu in 0.5.0; seit 0.7.0 behebbar): Dokumente vor ADR 0012 behalten ihre JPEG-Thumbnails aus dem Original, bis sie neu verarbeitet werden. Seit 0.7.0 erledigt das `flagme-host reprocess --all`, solange die Originale da sind (Quelle: PRD `redacted-avif-thumbnails`, *Nicht-Ziele*; ADR 0014).
 
 Die Punkte 12–15 sind mit 0.5.0 hinzugekommen (12 und 13 mit dem Arbeitsbild, 14 und 15 mit ADR 0012); ihre Einordnung am Ende hat der Maintainer am 2026-11-28 bestätigt.
 
 16. **Wartezeit als Faustregel** (Ziel 2, neu in 0.6.0): `watch` hält eine Datei für fertig geschrieben, wenn sie `watch.settle_ms` lang unverändert war (Standard 2000 ms, `config_2cores_4GB.yaml` 5000 ms). Ein Programm, das länger pausiert (langsames Netzlaufwerk, unterbrochene Übertragung), kann eine Datei zu früh freigeben; dann entsteht wie vor 0.6.0 ein Dokument aus dem Teil. Gemindert durch die einstellbare Wartezeit und `--settle-ms` (Quelle: `docs/archive/prd/watch-debounce.md`, *Nicht-Ziele*).
 
 Punkt 16 ist mit 0.6.0 hinzugekommen; seine Einordnung am Ende hat der Maintainer am 2026-11-28 bestätigt.
+
+17. **Unvollständige Bibliotheken aus Läufen vor 0.7.0** (Ziel 2, neu in 0.7.0): `watch` mit mehreren Workern konnte bis 0.6.0 Dokumente verlieren oder nur teilweise speichern (#91). Solche Bibliotheken bleiben unvollständig, bis sie geprüft und mit `reprocess --all` oder einem neuen `watch --once` über den Bibliotheksordner ergänzt werden; es gibt keine automatische Reparatur (Quelle: `docs/archive/prd/storage-concurrent-save.md`, *Nicht-Ziele*; README Abschnitt 6).
+18. **Mischstand nach abgebrochener Neuverarbeitung** (Ziel 2, neu in 0.7.0): Bricht bei `reprocess` eine Stufe ab, bleibt `media.db` unverändert, aber Dateien, die frühere Stufen schon geschrieben haben (z. B. das geschwärzte Bild), haben den neuen Inhalt. Beide Stände sind geschwärzt; ein Zwischenordner für alle Plugin-Ausgaben ist nicht entschieden (Quelle: ADR 0014, *Konsequenzen*).
+19. **Neuverarbeitung braucht die Originale** (Ziel 2, neu in 0.7.0): `reprocess` liest jedes Foto am gespeicherten Pfad und vergleicht den SHA-256; verschobene oder geänderte Originale werden übersprungen, und die Laufzeit entspricht einem vollständigen Import (Quelle: ADR 0014).
+20. **Web-Dashboard als Entwicklerhilfe** (Ziel 1, neu in 0.7.0 dokumentiert): `serve` hat keine Anmeldung, kein TLS und keine Zugriffskontrolle und liefert `raw_tags` mit exakten GPS-Werten aus (ADR 0001). Gemindert nur durch den Betrieb auf `127.0.0.1` (Quelle: `docs/security_de.md`, README Abschnitt 7).
+
+Die Punkte 17–20 sind mit 0.7.0 hinzugekommen; ihre Einordnung am Ende hat der Maintainer am 2026-11-29 bestätigt.
 
 # Glossar {#section-glossary}
 

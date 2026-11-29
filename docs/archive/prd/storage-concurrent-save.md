@@ -1,6 +1,6 @@
 ---
 feature: storage-concurrent-save
-status: accepted
+status: archived
 archive-after:
 touches:
   - crates/host/src/storage.rs
@@ -9,6 +9,7 @@ touches:
   - README.md
   - CHANGELOG.md
   - docs/deployment-guide.md
+release: 0.7.0
 ---
 
 # PRD — Gleichzeitiges Speichern verliert keine Dokumente (`storage-concurrent-save`)

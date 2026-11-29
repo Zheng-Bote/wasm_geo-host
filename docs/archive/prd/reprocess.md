@@ -1,6 +1,6 @@
 ---
 feature: reprocess
-status: accepted
+status: archived
 archive-after:
 touches:
   - crates/host/src/main.rs
@@ -12,6 +12,7 @@ touches:
   - README.md
   - CHANGELOG.md
   - docs/deployment-guide.md
+release: 0.7.0
 ---
 
 # PRD — Bereits erfasste Fotos neu verarbeiten (`reprocess`)
