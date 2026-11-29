@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-29
+
 ### Added
 - **`flagme-host reprocess`** (#89, [ADR 0014](docs/adr/0014-reprocess-full-pipeline.md)): applies the current configuration to photos already in `media.db` — `--all` or `--id <ID>` (repeatable), `--workers <N>` (1–64, default 1), `--dry-run`. Each photo runs through the whole pipeline from its original (stored path, same SHA-256, otherwise skipped) and its stored document is **replaced** in one transaction; thumbnails and redacted images no document references any more are deleted. If a stage fails, `media.db` keeps the previous state. One line per photo, a summary, exit code `0`/`1` (a photo failed)/`2` (invalid arguments). Before, settings changes required deleting `media.db` and importing everything again.
+
+### Changed
+- **Rust API of `flagme-host`** (library users, additive): `Storage::save_document` returns `Err` when the database update fails (before: always `Ok`), so a storage without `init_schema` now fails instead of silently storing nothing; new `Pipeline::run` (stages without saving), `Storage::replace_document`, `Storage::document_ids`, `Storage::referenced_files` and the module `reprocess`. The CLI options of existing commands and the plugin interface (WIT `wasmgeohost:media@0.3.0`) are unchanged.
+- **Documentation**: README section 7 marks the web dashboard (`serve`) as a developer tool without authentication or TLS; new [security notes (German)](docs/security_de.md) with known limitations and recommendations.
 
 ### Fixed
 - **`watch` with several workers no longer loses documents** (#91): `Storage::save_document` now writes each document in one transaction, waits up to 10 s for a lock held by another worker, and returns the `sqlite3` error instead of ignoring it; the in-memory cache is updated only after a successful save. Before, concurrent saves failed with `database is locked` without notice, so documents were missing or only partly stored in `media.db` while `watch` reported `Processed` (reproduced: 6 files, 4 workers → 1 row in `photos`). A failed save is now a `[watcher] Failed` line (with `--once`: exit code 1). All reads wait for locks as well. Check existing libraries with the query in README section 6 and repair incomplete documents with `flagme-host reprocess --all`.
@@ -169,7 +175,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Spec-Driven Development (SDD) governance artifacts: Verfassung ([constitution.md](constitution.md)), PRD, Tech Spec, and Execution Plan.
   - Comprehensive user, build, and plugin developer guides.
 
-[Unreleased]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.3.0...v0.4.0

@@ -1,6 +1,6 @@
 ---
 feature: thumbnail-cache-revalidation
-status: accepted
+status: archived
 archive-after:
 touches:
   - crates/host/src/server.rs
@@ -8,6 +8,7 @@ touches:
   - README.md
   - CHANGELOG.md
   - docs/security_de.md
+release: 0.7.0
 ---
 
 # PRD — Thumbnails zeigen nach Neuverarbeitung den aktuellen Stand (`thumbnail-cache-revalidation`)
