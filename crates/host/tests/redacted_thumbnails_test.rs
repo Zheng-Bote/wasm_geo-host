@@ -11,7 +11,7 @@ use flagme_plugin_thumbnail::{
 };
 use flagme_sdk::{
     display_source, pixel_source, BoundingBox, DetectedFace, FaceRedaction, FacesInfo, FileInfo,
-    Plugin, PluginContext, PluginSettings, PrivacyInfo, ThumbnailEntry, UnifiedDocument, WorkingImage,
+    OcrInfo, Plugin, PluginContext, PluginSettings, PrivacyInfo, ThumbnailEntry, UnifiedDocument, WorkingImage,
 };
 use image::RgbImage;
 use std::collections::HashMap;
@@ -25,7 +25,7 @@ fn face_fx(name: &str) -> String {
 }
 
 fn doc(path: &str) -> UnifiedDocument {
-    UnifiedDocument::new(
+    let mut d = UnifiedDocument::new(
         format!("doc-{}", Path::new(path).file_name().unwrap().to_string_lossy()),
         FileInfo {
             path: path.to_string(),
@@ -34,7 +34,10 @@ fn doc(path: &str) -> UnifiedDocument {
             mime_type: "image/jpeg".to_string(),
             sha256: None,
         },
-    )
+    );
+    // These tests are about faces: an empty OCR result means "no licence plates" (ADR 0015).
+    d.ocr = Some(OcrInfo { combined_text: String::new(), regions: vec![], primary_language: None });
+    d
 }
 
 fn one_face() -> FacesInfo {
@@ -300,29 +303,32 @@ fn test_ac6_pipeline_order_is_enforced() {
     let wrong_face = ["metadata", "privacy-redact", "face-detection", "thumbnail"];
     let no_face = ["metadata", "privacy-redact", "thumbnail"];
     let ok = ["metadata", "face-detection", "privacy-redact", "thumbnail"];
+    // These pipelines have no ocr-text: the licence plate rule (ADR 0015) is switched off here.
+    let no_plates = "  privacy-redact:\n    enabled: true\n    settings:\n      redact_plates: 'false'\n";
 
-    let err = AppConfig::load_from_str(&yaml(&wrong_thumb, "")).unwrap_err().to_string();
+    let err = AppConfig::load_from_str(&yaml(&wrong_thumb, no_plates)).unwrap_err().to_string();
     assert!(err.contains("thumbnail (position 2)") && err.contains("privacy-redact (position 4)") && err.contains("ADR 0012"), "{}", err);
+    let face_off = format!("  face-detection:\n    enabled: false\n{}", no_plates);
     for (pipeline, plugins) in [
-        (&wrong_face[..], ""),
-        (&no_face[..], ""),
-        (&ok[..], "  face-detection:\n    enabled: false\n"),
+        (&wrong_face[..], no_plates),
+        (&no_face[..], no_plates),
+        (&ok[..], face_off.as_str()),
     ] {
         let err = AppConfig::load_from_str(&yaml(pipeline, plugins)).unwrap_err().to_string();
         assert!(err.contains("face-detection") && err.contains("privacy-redact"), "{:?}: {}", pipeline, err);
     }
     // JSON configs are checked as well.
     let mut cfg = AppConfig::default();
-    cfg.pipeline = wrong_thumb.iter().map(|s| s.to_string()).collect();
+    cfg.pipeline = ["metadata", "thumbnail", "face-detection", "ocr-text", "privacy-redact"].iter().map(|s| s.to_string()).collect();
     assert!(AppConfig::load_from_str(&serde_json::to_string(&cfg).unwrap()).is_err());
 
-    // No condition without face redaction.
-    let off = "  privacy-redact:\n    enabled: true\n    settings:\n      redact_faces: 'false'\n";
+    // No condition without face (and plate) redaction.
+    let off = "  privacy-redact:\n    enabled: true\n    settings:\n      redact_faces: 'false'\n      redact_plates: 'false'\n";
     assert!(AppConfig::load_from_str(&yaml(&wrong_thumb, off)).is_ok());
     let disabled = "  privacy-redact:\n    enabled: false\n";
     assert!(AppConfig::load_from_str(&yaml(&wrong_thumb, disabled)).is_ok());
     assert!(AppConfig::load_from_str(&yaml(&["metadata", "thumbnail"], "")).is_ok());
-    assert!(AppConfig::load_from_str(&yaml(&ok, "")).is_ok());
+    assert!(AppConfig::load_from_str(&yaml(&ok, no_plates)).is_ok());
 
     AppConfig::default().validate_privacy_order().unwrap();
     for name in common::PROFILES {

@@ -275,9 +275,12 @@ impl Default for AppConfig {
 }
 
 impl AppConfig {
-    /// ADR 0012: while `privacy-redact` is enabled in the pipeline with `redact_faces` on (the
-    /// default), `face-detection` must be enabled and run before it, and an enabled `thumbnail`
-    /// must run after it; otherwise thumbnails would show unredacted faces.
+    /// ADR 0012/0015: while `privacy-redact` is enabled in the pipeline,
+    /// - with `redact_faces` on (the default), `face-detection` must be enabled and run before it;
+    /// - with `redact_plates` on (the default), `ocr-text` must be enabled and run before it;
+    /// - with either on, an enabled `thumbnail` must run after it.
+    ///
+    /// Otherwise thumbnails would show unredacted faces or licence plates.
     pub fn validate_privacy_order(&self) -> Result<(), String> {
         let enabled_at = |name: &str| -> Option<usize> {
             let pos = self.pipeline.iter().position(|p| p == name)?;
@@ -286,28 +289,50 @@ impl AppConfig {
         let Some(redact) = enabled_at("privacy-redact") else {
             return Ok(());
         };
-        let redact_faces = self.plugins["privacy-redact"]
-            .settings
-            .get("redact_faces")
-            .map_or(true, |v| flagme_sdk::settings::parse_bool(v).unwrap_or(true));
-        if !redact_faces {
-            return Ok(());
-        }
-        match enabled_at("face-detection") {
-            Some(face) if face < redact => {}
-            _ => {
-                return Err(
-                    "pipeline: face-detection must be enabled and run before privacy-redact while redact_faces is on (ADR 0012)"
-                        .to_string(),
-                )
+        let setting_on = |key: &str| {
+            self.plugins["privacy-redact"]
+                .settings
+                .get(key)
+                .map_or(true, |v| flagme_sdk::settings::parse_bool(v).unwrap_or(true))
+        };
+        let (redact_faces, redact_plates) = (setting_on("redact_faces"), setting_on("redact_plates"));
+        if redact_faces {
+            match enabled_at("face-detection") {
+                Some(face) if face < redact => {}
+                _ => {
+                    return Err(
+                        "pipeline: face-detection must be enabled and run before privacy-redact while redact_faces is on (ADR 0012)"
+                            .to_string(),
+                    )
+                }
             }
+        }
+        if redact_plates {
+            match enabled_at("ocr-text") {
+                Some(ocr) if ocr < redact => {}
+                _ => {
+                    return Err(
+                        "pipeline: ocr-text must be enabled and run before privacy-redact while redact_plates is on, otherwise licence plates are not redacted (ADR 0015)"
+                            .to_string(),
+                    )
+                }
+            }
+        }
+        if !(redact_faces || redact_plates) {
+            return Ok(());
         }
         if let Some(thumb) = enabled_at("thumbnail") {
             if thumb < redact {
+                let what = match (redact_faces, redact_plates) {
+                    (true, true) => "redact_faces or redact_plates is on, otherwise thumbnails show unredacted faces or licence plates (ADR 0012, ADR 0015)",
+                    (true, false) => "redact_faces is on, otherwise thumbnails show unredacted faces (ADR 0012)",
+                    _ => "redact_plates is on, otherwise thumbnails show unredacted licence plates (ADR 0015)",
+                };
                 return Err(format!(
-                    "pipeline: thumbnail (position {}) must run after privacy-redact (position {}) while redact_faces is on, otherwise thumbnails show unredacted faces (ADR 0012)",
+                    "pipeline: thumbnail (position {}) must run after privacy-redact (position {}) while {}",
                     thumb + 1,
-                    redact + 1
+                    redact + 1,
+                    what
                 ));
             }
         }

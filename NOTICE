@@ -26,6 +26,13 @@ Third-Party Components & Attributions:
   and oxideav-avif / oxideav-av1 / oxideav-core / oxideav-heif (https://github.com/OxideAV),
   pure-Rust AVIF and AV1 decoder and encoder, MIT; compiled into the image-convert plugin
   (decoding, ADR 0011) and the thumbnail plugin (AVIF thumbnails, ADR 0012).
+- Test images with licence plates (crates/host/tests/fixtures/plates/, test data only, not part of
+  the release packages), 1280 px thumbnails from Wikimedia Commons, unchanged:
+  "2021 Liechtenstein police car FL 9 (new colours)" by Walser.FL, CC BY-SA 4.0;
+  "Car from Sankt Gallen" by Saviour1981, CC BY-SA 3.0;
+  "Car of German embassy in Georgia" by Vladimer Shioshvili, CC BY-SA 3.0;
+  "Official car, 14. ADAC Stormarn Retro, Zarpen (TR257130)" by Matti Blume, CC BY-SA 4.0.
+  Sources and licence links: crates/host/tests/fixtures/plates/SOURCES.md.
 - rten inference engine (https://github.com/robertknight/rten) (MIT / Apache-2.0)
 - OpenStreetMap / Nominatim (ODbL / Attribution)
 - Wasmtime & Bytecode Alliance Component Model tooling (Apache-2.0 WITH LLVM-exception / MIT)

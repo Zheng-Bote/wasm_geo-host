@@ -99,4 +99,4 @@ let Some(source) = flagme_sdk::display_source(&doc) else {
 };
 ```
 
-`display_source` returns the redacted image when `doc.privacy.face_redaction` is `applied`, `None` when it is `failed`, and the working image otherwise (`no_faces`, `disabled`, no `privacy`). Such a plugin runs after `privacy-redact`. The host rejects a pipeline that puts `thumbnail` before `privacy-redact` while `redact_faces` is on; a new display plugin must be added to that check (`AppConfig::validate_privacy_order`).
+`display_source` returns `None` when `doc.privacy.face_redaction` or `plate_redaction` is `failed`, the redacted image when either is `applied`, and the working image otherwise (`no_faces`/`no_plates`, `disabled`, no `privacy`; [ADR 0015](adr/0015-redact-plates-from-ocr.md)). Such a plugin runs after `privacy-redact`. The host rejects a pipeline that puts `thumbnail` before `privacy-redact` while `redact_faces` or `redact_plates` is on; a new display plugin must be added to that check (`AppConfig::validate_privacy_order`).

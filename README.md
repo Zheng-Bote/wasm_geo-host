@@ -135,7 +135,7 @@ flowchart LR
 | **`weather-enrich`** | `http`, `kv` | Historical weather enrichment via Open-Meteo API (temperature, WMO weather codes, weather emojis, humidity). |
 | **`ocr-text`** | `filesystem` | Reads text (Latin script incl. umlauts and ß) with the embedded PaddleOCR PP-OCRv5 models (Apache-2.0) via `rten` in the sandbox: lines with boxes and confidences, indexed into full-text search ([ADR 0009](docs/adr/0009-plugin-inference-rten.md)). |
 | **`face-detection`** | `filesystem` | Detects faces with the embedded YuNet model (MIT) via the pure-Rust engine `rten` in the sandbox: normalised boxes, confidences and five landmarks; `privacy-redact` uses them to obfuscate faces ([ADR 0009](docs/adr/0009-plugin-inference-rten.md)). |
-| **`privacy-redact`** | `filesystem` | Privacy sanitization: visual obfuscation of detected faces/text (pixelate/blur), EXIF serial stripping, and GPS coordinate fuzzing. |
+| **`privacy-redact`** | `filesystem` | Privacy sanitization: visual obfuscation of detected faces and licence plates (pixelate/blur/blackout; plates are the OCR text regions of `ocr-text` that look like a plate, [ADR 0015](docs/adr/0015-redact-plates-from-ocr.md)), EXIF serial stripping, and GPS coordinate fuzzing. |
 
 ---
 

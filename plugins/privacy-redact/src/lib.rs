@@ -1,6 +1,6 @@
 use flagme_sdk::{
-    BoundingBox, DetectedFace, FaceRedaction, Plugin, PluginContext, PluginResult, PluginSettings, PrivacyInfo,
-    SettingsCache, SettingsReader, UnifiedDocument,
+    BoundingBox, DetectedFace, FaceRedaction, PlateRedaction, Plugin, PluginContext, PluginResult, PluginSettings,
+    PrivacyInfo, SettingsCache, SettingsReader, TextRegion, UnifiedDocument,
 };
 use image::codecs::jpeg::JpegEncoder;
 use image::{imageops, ImageFormat, Rgb, RgbImage};
@@ -25,6 +25,10 @@ pub struct PrivacySettings {
     pub block_size: u32,
     pub blur_sigma: f32,
     pub redact_faces: bool,
+    /// Redact OCR text regions that look like licence plates (ADR 0015).
+    pub redact_plates: bool,
+    /// Margin added on every side of a plate region, as a share of its height (0–1).
+    pub plate_margin: f32,
     pub fuzz_gps: bool,
     pub gps_decimal_places: u32,
     pub strip_serial_numbers: bool,
@@ -38,6 +42,8 @@ impl Default for PrivacySettings {
             block_size: 16,
             blur_sigma: 24.0,
             redact_faces: true,
+            redact_plates: true,
+            plate_margin: DEFAULT_PLATE_MARGIN,
             fuzz_gps: true,
             gps_decimal_places: 2,
             strip_serial_numbers: true,
@@ -67,6 +73,8 @@ impl PluginSettings for PrivacySettings {
             block_size: r.u32("block_size", &[], 2..=128, base.block_size),
             blur_sigma: r.f32("blur_sigma", &[], 1.0..=100.0, base.blur_sigma),
             redact_faces: r.bool("redact_faces", &[], base.redact_faces),
+            redact_plates: r.bool("redact_plates", &[], base.redact_plates),
+            plate_margin: r.f32("plate_margin", &[], 0.0..=1.0, base.plate_margin),
             fuzz_gps: r.bool("fuzz_gps", &["fuzz_gps_coordinates"], base.fuzz_gps),
             gps_decimal_places: r.u32("gps_decimal_places", &[], 0..=6, base.gps_decimal_places),
             strip_serial_numbers: r.bool(
@@ -95,34 +103,84 @@ impl PrivacyRedactPlugin {
         }
     }
 
-    /// Reads, decodes and redacts the source image for every valid face bounding box, then
-    /// re-encodes it as JPEG and writes it through the `filesystem` capability.
+    /// Reads, decodes and redacts the source image for every valid region (faces and plates),
+    /// then re-encodes it as JPEG and writes it through the `filesystem` capability.
     ///
-    /// Returns the number of faces actually processed, or a human-readable failure reason.
+    /// Returns the numbers of processed faces and plates, or a human-readable failure reason.
     fn write_redacted_image(
         &self,
         source_path: &str,
         out_path: &str,
-        faces: &[DetectedFace],
+        regions: &[RedactRegion],
         active_settings: &PrivacySettings,
         ctx: &PluginContext,
-    ) -> Result<usize, String> {
+    ) -> Result<RedactCounts, String> {
         let bytes = ctx
             .capabilities
             .fs_read(source_path)
             .map_err(|e| format!("cannot read '{}': {}", source_path, e))?;
-        let (encoded, processed) = redact_jpeg(&bytes, faces, active_settings, |msg| {
+        let (encoded, counts) = redact_jpeg_regions(&bytes, regions, active_settings, |msg| {
             ctx.capabilities.log("warn", msg)
         })?;
         ctx.capabilities
             .fs_write(out_path, &encoded)
             .map_err(|e| format!("cannot write '{}': {}", out_path, e))?;
-        Ok(processed)
+        Ok(counts)
     }
 }
 
 /// JPEG quality used when re-encoding the redacted copy.
 pub const REDACTED_JPEG_QUALITY: u8 = 90;
+
+/// Default `plate_margin`: 15 % of the plate height on every side (country code, seals; ADR 0015).
+pub const DEFAULT_PLATE_MARGIN: f32 = 0.15;
+
+/// ADR 0015: an OCR text looks like a licence plate if, without characters that are neither
+/// letters nor digits, it has 3–10 characters and contains at least one letter and one digit.
+pub fn is_plate_text(text: &str) -> bool {
+    let chars: Vec<char> = text.chars().filter(|c| c.is_alphanumeric()).collect();
+    (3..=10).contains(&chars.len())
+        && chars.iter().any(|c| c.is_alphabetic())
+        && chars.iter().any(|c| c.is_numeric())
+}
+
+/// OCR regions that look like licence plates ([`is_plate_text`]).
+pub fn plate_regions(regions: &[TextRegion]) -> Vec<&TextRegion> {
+    regions.iter().filter(|r| is_plate_text(&r.text)).collect()
+}
+
+/// What a region to redact is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegionKind {
+    Face,
+    Plate,
+}
+
+/// A region to redact: a face box or a plate region (normalised bounding box).
+#[derive(Debug, Clone)]
+pub struct RedactRegion {
+    pub kind: RegionKind,
+    /// Face id or OCR text, for warnings.
+    pub label: String,
+    pub bbox: BoundingBox,
+}
+
+/// Numbers of redacted regions per kind.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RedactCounts {
+    pub faces: usize,
+    pub plates: usize,
+}
+
+/// `rect` grown by `margin` × its height on every side, clamped to the image.
+pub fn expand_rect(rect: PixelRect, margin: f32, img_width: u32, img_height: u32) -> PixelRect {
+    let m = (rect.height as f32 * margin.max(0.0)).round() as u32;
+    let x0 = rect.x.saturating_sub(m);
+    let y0 = rect.y.saturating_sub(m);
+    let x1 = (rect.x + rect.width + m).min(img_width);
+    let y1 = (rect.y + rect.height + m).min(img_height);
+    PixelRect { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
+}
 
 /// Pixel rectangle inside an image (`x`, `y` = top-left corner).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -237,35 +295,70 @@ pub fn redact_jpeg(
     source: &[u8],
     faces: &[DetectedFace],
     settings: &PrivacySettings,
-    mut warn: impl FnMut(&str),
+    warn: impl FnMut(&str),
 ) -> Result<(Vec<u8>, usize), String> {
+    let regions: Vec<RedactRegion> = faces
+        .iter()
+        .map(|f| RedactRegion { kind: RegionKind::Face, label: f.id.clone(), bbox: f.bbox.clone() })
+        .collect();
+    redact_jpeg_regions(source, &regions, settings, warn).map(|(bytes, counts)| (bytes, counts.faces))
+}
+
+/// Decodes a JPEG, redacts every valid region (plates grown by `plate_margin`) and re-encodes it.
+///
+/// Invalid boxes are skipped and reported through `warn`. Returns the encoded bytes and the
+/// numbers of processed faces and plates, or an error if decoding/encoding fails or no region has
+/// a valid area.
+pub fn redact_jpeg_regions(
+    source: &[u8],
+    regions: &[RedactRegion],
+    settings: &PrivacySettings,
+    mut warn: impl FnMut(&str),
+) -> Result<(Vec<u8>, RedactCounts), String> {
     let decoded = image::load_from_memory_with_format(source, ImageFormat::Jpeg)
         .map_err(|e| format!("cannot decode source image as JPEG: {}", e))?;
     let mut img = decoded.to_rgb8();
     let (w, h) = img.dimensions();
 
-    let mut processed = 0;
-    for face in faces {
-        match bbox_to_rect(&face.bbox, w, h) {
+    let mut counts = RedactCounts::default();
+    for region in regions {
+        match bbox_to_rect(&region.bbox, w, h) {
             Some(rect) => {
+                let rect = match region.kind {
+                    RegionKind::Face => rect,
+                    RegionKind::Plate => expand_rect(rect, settings.plate_margin, w, h),
+                };
                 redact_region(&mut img, rect, settings.style, settings.block_size, settings.blur_sigma);
-                processed += 1;
+                match region.kind {
+                    RegionKind::Face => counts.faces += 1,
+                    RegionKind::Plate => counts.plates += 1,
+                }
             }
             None => warn(&format!(
-                "privacy-redact: face '{}' skipped, bounding box {:?} has no valid area in {}x{} image",
-                face.id, face.bbox, w, h
+                "privacy-redact: {} '{}' skipped, bounding box {:?} has no valid area in {}x{} image",
+                match region.kind {
+                    RegionKind::Face => "face",
+                    RegionKind::Plate => "plate",
+                },
+                region.label,
+                region.bbox,
+                w,
+                h
             )),
         }
     }
-    if processed == 0 {
-        return Err("no face bounding box with a valid area".to_string());
+    if counts.faces + counts.plates == 0 {
+        return Err(match regions.iter().all(|r| r.kind == RegionKind::Face) {
+            true => "no face bounding box with a valid area".to_string(),
+            false => "no face or plate bounding box with a valid area".to_string(),
+        });
     }
 
     let mut out = Vec::new();
     JpegEncoder::new_with_quality(&mut out, REDACTED_JPEG_QUALITY)
         .encode_image(&img)
         .map_err(|e| format!("cannot encode redacted JPEG: {}", e))?;
-    Ok((out, processed))
+    Ok((out, counts))
 }
 
 impl Plugin for PrivacyRedactPlugin {
@@ -287,59 +380,105 @@ impl Plugin for PrivacyRedactPlugin {
 
         let mut applied_rules = Vec::new();
         let mut faces_count = 0;
+        let mut plates_count = 0;
         let mut redacted_path = None;
-        // ADR 0012: every run states the face redaction result; thumbnails depend on it.
+        // ADR 0012/0015: every run states both results; thumbnails depend on them.
         let mut face_redaction = if active_settings.redact_faces {
             FaceRedaction::Failed
         } else {
             FaceRedaction::Disabled
         };
+        let mut plate_redaction = if active_settings.redact_plates {
+            PlateRedaction::Failed
+        } else {
+            PlateRedaction::Disabled
+        };
 
-        // 1. Visual Obfuscation (Faces)
-        if active_settings.redact_faces && doc.faces.is_none() {
-            ctx.capabilities.log(
-                "warn",
-                &format!(
-                    "privacy-redact: no face detection result for '{}'; faces NOT redacted",
-                    doc.file.path
-                ),
-            );
-        }
-        if active_settings.redact_faces && doc.faces.as_ref().is_some_and(|f| f.faces.is_empty()) {
-            face_redaction = FaceRedaction::NoFaces;
-        }
+        // 1. Visual Obfuscation (faces and licence plates, one redacted image)
+        let mut regions = Vec::new();
         if active_settings.redact_faces {
-            if let Some(faces_info) = doc.faces.as_ref().filter(|f| !f.faces.is_empty()) {
-                let safe_id = doc.id.replace('/', "_");
-                let out_path = format!("{}/{}.redacted.jpg", active_settings.output_dir, safe_id);
-                // Working image if set (ADR 0011): the face boxes refer to it.
-                let source = flagme_sdk::pixel_source(&doc).to_string();
-                match self.write_redacted_image(
-                    &source,
-                    &out_path,
-                    &faces_info.faces,
-                    &active_settings,
-                    ctx,
-                ) {
-                    Ok(processed) => {
-                        let style_str = match active_settings.style {
-                            RedactionStyle::Pixelate => "pixelate",
-                            RedactionStyle::Blur => "blur",
-                            RedactionStyle::Blackout => "blackout",
-                        };
-                        applied_rules.push(format!("redacted_{}_faces_via_{}", processed, style_str));
-                        faces_count = processed;
-                        redacted_path = Some(out_path);
+            match doc.faces.as_ref() {
+                None => ctx.capabilities.log(
+                    "warn",
+                    &format!(
+                        "privacy-redact: no face detection result for '{}'; faces NOT redacted",
+                        doc.file.path
+                    ),
+                ),
+                Some(f) if f.faces.is_empty() => face_redaction = FaceRedaction::NoFaces,
+                Some(f) => regions.extend(f.faces.iter().map(|face| RedactRegion {
+                    kind: RegionKind::Face,
+                    label: face.id.clone(),
+                    bbox: face.bbox.clone(),
+                })),
+            }
+        }
+        if active_settings.redact_plates {
+            match doc.ocr.as_ref() {
+                None => ctx.capabilities.log(
+                    "warn",
+                    &format!(
+                        "privacy-redact: no OCR result for '{}'; licence plates NOT redacted (ADR 0015)",
+                        doc.file.path
+                    ),
+                ),
+                Some(ocr) => {
+                    let plates = plate_regions(&ocr.regions);
+                    if plates.is_empty() {
+                        plate_redaction = PlateRedaction::NoPlates;
+                    }
+                    regions.extend(plates.into_iter().map(|r| RedactRegion {
+                        kind: RegionKind::Plate,
+                        label: r.text.clone(),
+                        bbox: r.bbox.clone(),
+                    }));
+                }
+            }
+        }
+        if !regions.is_empty() {
+            let safe_id = doc.id.replace('/', "_");
+            let out_path = format!("{}/{}.redacted.jpg", active_settings.output_dir, safe_id);
+            // Working image if set (ADR 0011): face boxes and OCR regions refer to it.
+            let source = flagme_sdk::pixel_source(&doc).to_string();
+            let style_str = match active_settings.style {
+                RedactionStyle::Pixelate => "pixelate",
+                RedactionStyle::Blur => "blur",
+                RedactionStyle::Blackout => "blackout",
+            };
+            match self.write_redacted_image(&source, &out_path, &regions, &active_settings, ctx) {
+                Ok(counts) => {
+                    if counts.faces > 0 {
+                        applied_rules.push(format!("redacted_{}_faces_via_{}", counts.faces, style_str));
+                        faces_count = counts.faces;
                         face_redaction = FaceRedaction::Applied;
                     }
-                    Err(reason) => ctx.capabilities.log(
-                        "warn",
-                        &format!(
-                            "privacy-redact: faces in '{}' NOT redacted: {}",
-                            doc.file.path, reason
-                        ),
-                    ),
+                    if counts.plates > 0 {
+                        applied_rules.push(format!("redacted_{}_plates_via_{}", counts.plates, style_str));
+                        plates_count = counts.plates;
+                        plate_redaction = PlateRedaction::Applied;
+                    }
+                    redacted_path = Some(out_path);
+                    // A requested kind whose boxes were all invalid stays `failed` (fail closed).
+                    if face_redaction == FaceRedaction::Failed && doc.faces.is_some() {
+                        ctx.capabilities.log(
+                            "warn",
+                            &format!("privacy-redact: faces in '{}' NOT redacted: no face bounding box with a valid area", doc.file.path),
+                        );
+                    }
+                    if plate_redaction == PlateRedaction::Failed && doc.ocr.is_some() {
+                        ctx.capabilities.log(
+                            "warn",
+                            &format!("privacy-redact: licence plates in '{}' NOT redacted: no plate bounding box with a valid area", doc.file.path),
+                        );
+                    }
                 }
+                Err(reason) => ctx.capabilities.log(
+                    "warn",
+                    &format!(
+                        "privacy-redact: faces and licence plates in '{}' NOT redacted: {}",
+                        doc.file.path, reason
+                    ),
+                ),
             }
         }
 
@@ -377,11 +516,12 @@ impl Plugin for PrivacyRedactPlugin {
         doc.privacy = Some(PrivacyInfo {
             is_redacted: !applied_rules.is_empty(),
             faces_redacted_count: faces_count,
-            license_plates_redacted_count: 0,
+            license_plates_redacted_count: plates_count,
             original_gps_fuzzed: gps_fuzzed,
             redacted_image_path: redacted_path,
             applied_rules,
             face_redaction: Some(face_redaction),
+            plate_redaction: Some(plate_redaction),
         });
 
         Ok(doc)

@@ -208,8 +208,10 @@ fn bool_rule_in_privacy_redact() {
         raw_tags: map(&[("CameraSerialNumber", "123")]),
         ..MetadataInfo::default()
     });
-    // A (empty) face detection result keeps the ADR 0002 "no face result" warning out of this test.
+    // A (empty) face detection result keeps the ADR 0002 "no face result" warning out of this test;
+    // an (empty) OCR result does the same for the "no OCR result" warning (ADR 0015).
     d.faces = Some(FacesInfo { faces: vec![], detection_model: "test".into() });
+    d.ocr = Some(OcrInfo { combined_text: String::new(), regions: vec![], primary_language: None });
 
     let out = plugin
         .process(d.clone(), &ctx(&caps, &[("fuzz_gps", "yes"), ("strip_serials", "off")]))

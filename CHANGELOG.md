@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+- **Plugin interface `wasmgeohost:media@0.4.0`** ([ADR 0015](docs/adr/0015-redact-plates-from-ocr.md)): `privacy-info` has the new field `plate-redaction` (`applied`, `no-plates`, `disabled`, `failed`). Components built for 0.3.0 do not load in this host; rebuild them (`make components`). Rust: `PrivacyInfo` has the field `plate_redaction`, struct literals must add it.
+- **`ocr-text` is required before `privacy-redact`** while `redact_plates` is on (the default): the host rejects other pipelines at start. All seven profiles already satisfy this; custom pipelines without `ocr-text` set `redact_plates: 'false'` or add `ocr-text`.
+
+### Added
+- **Licence plates are redacted** (#88, [ADR 0015](docs/adr/0015-redact-plates-from-ocr.md)): `privacy-redact` redacts every OCR text region of `ocr-text` that looks like a licence plate (3–10 letters and digits, at least one of each), grown by `plate_margin` (default 0.15 of its height), in the same style and the same redacted image as faces. New settings `redact_plates` (default `true`) and `plate_margin`; `license_plates_redacted_count`, the rule `redacted_<n>_plates_via_<style>` and `plate_redaction` show the result. No extra model and no extra run time: in a test with ten Wikimedia Commons photos all nine readable European plates were found, while the Apache-2.0 detector LPD-YuNet found at most four and reported false hits. Plates the OCR cannot read stay visible.
+
+### Fixed
+- **Thumbnails of photos with redacted plates but no faces** come from the redacted image: `flagme_sdk::display_source` now uses the redacted image if faces **or** plates were redacted and returns no image if either failed (fail closed); `thumbnail` names what could not be redacted.
+
 ## [0.7.0] - 2026-11-29
 
 ### Added

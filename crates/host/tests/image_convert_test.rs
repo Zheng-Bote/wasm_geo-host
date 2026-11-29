@@ -451,7 +451,8 @@ fn test_ac11_48mp_heic_within_limits() {
 #[test]
 fn test_ac12_working_image_roundtrip() {
     let wit = std::fs::read_to_string(common::repo_root().join("wit/media-plugin.wit")).unwrap();
-    assert!(wit.starts_with("package wasmgeohost:media@0.3.0;"));
+    // WIT 0.3.0 introduced working-image; 0.4.0 (ADR 0015) keeps it.
+    assert!(wit.starts_with("package wasmgeohost:media@0.3.0;") || wit.starts_with("package wasmgeohost:media@0.4.0;"));
     assert!(wit.contains("record working-image") && wit.contains("working-image: option<working-image>"));
 
     let out = common::temp_dir("ic_ac12");
