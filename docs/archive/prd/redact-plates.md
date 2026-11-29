@@ -1,6 +1,6 @@
 ---
 feature: redact-plates
-status: accepted
+status: archived
 archive-after:
 touches:
   - wit/media-plugin.wit
@@ -18,6 +18,7 @@ touches:
   - NOTICE
   - docs/security_de.md
   - docs/plugin-development-guide.md
+release: 0.8.0
 ---
 
 # PRD — Kennzeichen schwärzen (`redact-plates`)

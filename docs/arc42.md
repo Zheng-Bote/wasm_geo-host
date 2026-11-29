@@ -1,6 +1,6 @@
 ---
 status: active
-release: 0.7.0
+release: 0.8.0
 ---
 <!--
 Gliederung: arc42-Template 9.1, © Dr. Peter Hruschka, Dr. Gernot Starke und Mitwirkende, https://arc42.org
@@ -18,7 +18,7 @@ Gliederung nach dem [arc42](https://arc42.org)-Template 9.1 (© Dr. Peter Hrusch
 
 WASM Geo Host (`flagme-host`) ist eine erweiterbare Medienverarbeitungsplattform in Rust. Sie reicht Fotos als `UnifiedDocument` durch eine konfigurierbare Pipeline von Plugins und speichert das Ergebnis in SQLite (Quelle: `docs/archive/prd/wasm-geo-host.md:26`).
 
-Die Plugins in Release 0.7.0 und ihre Aufgaben (Quelle: `README.md`, Abschnitt *Included Plugins*):
+Die Plugins in Release 0.8.0 und ihre Aufgaben (Quelle: `README.md`, Abschnitt *Included Plugins*):
 
 | Plugin | Aufgabe |
 |---|---|
@@ -30,7 +30,7 @@ Die Plugins in Release 0.7.0 und ihre Aufgaben (Quelle: `README.md`, Abschnitt *
 | `duplicate` | SHA-256 und dHash |
 | `timeline` | Aufnahmezeit |
 | `weather-enrich` | historisches Wetter |
-| `privacy-redact` | Schwärzung, GPS-Unschärfe, Seriennummern |
+| `privacy-redact` | Schwärzung von Gesichtern und Kennzeichen (Kennzeichen aus den Textregionen von `ocr-text`, ADR 0015, seit 0.8.0), GPS-Unschärfe, Seriennummern |
 | `face-detection` | Gesichtserkennung mit dem eingebetteten Modell YuNet über `rten` im Gast (ADR 0009, seit 0.4.0) |
 | `ocr-text` | Texterkennung mit den eingebetteten Modellen PaddleOCR PP-OCRv5 (lateinische Schrift) über `rten` im Gast (ADR 0009, seit 0.4.0) |
 | `ai-tagging` | Embeddings und Schlagwörter aus fester Liste mit OpenAI CLIP ViT-B/32 (int8) über `rten` im Gast; Modelldatei über `make models` (ADR 0010, seit 0.4.0) |
@@ -152,7 +152,7 @@ flowchart TB
 | `crates/host` | CLI, Konfiguration, Komponenten-Runtime, Capabilities, Pipeline, Speicher, Watcher, Web-Server | `crates/host/src/lib.rs` |
 | `crates/sdk` | `Plugin`-Trait, `HostCapabilities`, `PluginContext`, Settings-Leser, Komponenten-Adapter (`export_plugin!`) | `crates/sdk/src/lib.rs`, `crates/sdk/src/component.rs:77` |
 | `crates/models` | `UnifiedDocument` und Unterstrukturen (Serde) | `crates/models/src/lib.rs` |
-| `wit/` | Paket `wasmgeohost:media@0.3.0` (bis 0.4.0: `@0.2.0`): Interfaces `types`, `host-capabilities`, Welt `media-plugin` | `wit/media-plugin.wit:1`, `:5`, `:172`, `:193` |
+| `wit/` | Paket `wasmgeohost:media@0.4.0` (seit 0.8.0, ADR 0015; 0.5.0–0.7.0: `@0.3.0`; bis 0.4.0: `@0.2.0`): Interfaces `types`, `host-capabilities`, Welt `media-plugin` | `wit/media-plugin.wit:1`, `:5`, `:172`, `:193` |
 | `plugins/*` | je ein Verarbeitungsschritt; hängt nur vom SDK ab | `constitution.md:13`, `README.md:127-137` |
 
 ## Ebene 2 {#_level_2}
@@ -339,7 +339,7 @@ offen: keine weiteren Infrastrukturelemente belegt.
 
   Quelle: `wit/media-plugin.wit:5`, `docs/archive/prd/wasm-geo-host.md:61`.
 - **Keine erfundenen Daten:** Fehlt eine Engine, eine Quelle oder eine Antwort, bleibt das Feld leer und es gibt eine Warnung. `http_get` meldet Fehler, statt Antworten zu erfinden (Quelle: ADR 0002, `docs/archive/prd/honest-http-get.md`).
-- **Versionierung:** Alle Crates teilen die Workspace-Version. Plugins melden sie über `CARGO_PKG_VERSION`. Der WIT-Vertrag hat eine eigene Version (`@0.3.0` seit dem Arbeitsbild, ADR 0011; vorher `@0.2.0`) (Quelle: `CHANGELOG.md`, `wit/media-plugin.wit:1`).
+- **Versionierung:** Alle Crates teilen die Workspace-Version. Plugins melden sie über `CARGO_PKG_VERSION`. Der WIT-Vertrag hat eine eigene Version (`@0.4.0` seit dem Kennzeichen-Schwärzen, ADR 0015; `@0.3.0` seit dem Arbeitsbild, ADR 0011; vorher `@0.2.0`) (Quelle: `CHANGELOG.md`, `wit/media-plugin.wit:1`).
 - **Test-Nachweis:** Jeder Test nennt sein Akzeptanzkriterium. Die Host-Tests laufen gegen die gebauten Komponenten (Quelle: `constitution.md:26`, `crates/host/tests/common/mod.rs`).
 
 # Architekturentscheidungen {#section-design-decisions}
@@ -360,6 +360,7 @@ offen: keine weiteren Infrastrukturelemente belegt.
 | [0012](adr/0012-redacted-avif-thumbnails.md) | `thumbnail` läuft nach `privacy-redact` und liest über `display_source` das geschwärzte Bild; scheitert das Schwärzen (`face_redaction = failed`), entstehen keine Thumbnails (fail closed). Der Host lehnt eine andere Reihenfolge ab. Der Server liefert nur Thumbnail-Dateien (`404` statt Original oder Ersatzbild, `private`). Thumbnails sind AVIF (`oxideav-avif`), `format: jpeg` wählbar. (Seit 0.5.0.) |
 | [0013](adr/0013-thumbnail-cache-revalidation.md) | Thumbnails gehen mit einem ETag aus dem SHA-256 ihres Inhalts und `Cache-Control: private, no-cache` hinaus; ein passendes `If-None-Match` ergibt `304`. Ersetzt in 0012 nur die Zeile zu `max-age`. |
 | [0014](adr/0014-reprocess-full-pipeline.md) | `reprocess` lässt die ganze Pipeline aus dem Original laufen und ersetzt das gespeicherte Dokument in einer Transaktion; keine Auswahl einzelner Plugins, weil Plugins Felder früherer Stufen ändern (GPS). |
+| [0015](adr/0015-redact-plates-from-ocr.md) | `privacy-redact` schwärzt Kennzeichen aus den Textregionen von `ocr-text` (3–10 Buchstaben und Ziffern, je mindestens eins), ohne eigenes Modell; neues Feld `plate_redaction`, WIT `@0.4.0`; `display_source` nimmt das geschwärzte Bild bei Gesichtern **oder** Kennzeichen und keines, wenn eines davon scheitert. |
 
 # Qualitätsanforderungen {#section-quality-scenarios}
 
@@ -384,6 +385,7 @@ Die Qualitätsanforderungen konkretisieren die vier Qualitätsziele aus Abschnit
 | 4 Nachvollziehbarkeit | `flagme-host watch` verarbeitet einen Importordner mit neuen Bildern, schon vorhandenen Bildern und versteckten Dateien. | Jede Datei hat eine Zeile auf stdout, Duplikate nennen das vorhandene Dokument. Nach dem ersten Scan zählt genau eine Zusammenfassung alle Fälle. Mit `--once` zeigt der Exit-Code, ob eine Datei fehlschlug. | `watch-summary` AC-1, AC-2, AC-4, `crates/host/tests/watch_summary_test.rs` (seit 0.6.0) |
 | 2 Korrektheit der Daten | `flagme-host watch` importiert mit vier Workern viele Dateien gleichzeitig. | Jedes Dokument steht vollständig in `media.db`; ein Speichern, das trotz Wartezeit scheitert, ergibt eine `Failed`-Zeile und hinterlässt nichts. | `storage-concurrent-save` AC-1 bis AC-3, `crates/host/tests/storage_concurrent_save_test.rs` (seit 0.7.0) |
 | 1 Sicherheit und Isolation | Nach einem Wechsel von `privacy-redact.style` oder `gps_decimal_places` wird der Bestand mit `reprocess` neu verarbeitet. | Schwärzung und Koordinaten entsprechen den neuen Settings, berechnet aus dem Original; nicht mehr referenzierte Thumbnails sind gelöscht; der Browser zeigt beim nächsten Seitenaufruf die neuen Thumbnails. | `reprocess` AC-1 bis AC-3, `thumbnail-cache-revalidation` AC-1, AC-3, `crates/host/tests/reprocess_test.rs`, `crates/host/tests/thumbnail_cache_test.rs` (seit 0.7.0) |
+| 1 Sicherheit und Isolation | Ein Foto mit lesbarem Kfz-Kennzeichen, aber ohne Gesicht wird angezeigt; einmal fehlt das OCR-Ergebnis. | Das Kennzeichen ist im geschwärzten Bild und in allen Thumbnails unkenntlich; die Thumbnails kommen aus dem geschwärzten Bild. Ohne OCR-Ergebnis gibt es keine Vorschau (fail closed). | `redact-plates` AC-2, AC-4, AC-7, `crates/host/tests/redact_plates_test.rs` (seit 0.8.0) |
 
 # Risiken und technische Schulden {#section-technical-risks}
 
@@ -404,7 +406,7 @@ Die Reihenfolge hat der Maintainer am 2026-11-26 bestätigt. Höchste Priorität
 3. **KV-Speicher nur im Arbeitsspeicher:** Der Cache für Ortsnamen und Wetter geht mit dem Prozess verloren. Nach einem Neustart fragt der Host die externen Dienste deshalb erneut ab. Seit 0.3.0 löst `reversegeo` die meisten Orte offline auf, das trifft also vor allem `weather-enrich` (Quelle: `crates/host/src/runtime.rs`).
 4. **Globale Ressourcengrenzen — behoben in 0.3.0:** Jedes Plugin kann eigene Grenzen bekommen (`plugins.<name>.resource_limits`); ohne Eintrag gilt die globale Grenze (Quelle: `docs/archive/prd/plugin-resource-limits.md`).
 5. **Startzeit — behoben in 0.3.0, mit Restrisiko:** Der Komponenten-Cache (ADR 0004) erspart ab dem zweiten Start das Kompilieren. Ein Prozess desselben Benutzers kann aber Code über den Cache-Ordner einschleusen (Quelle: ADR 0004, *Konsequenzen*; `docs/archive/prd/component-cache.md`).
-6. **Veraltete Archivtexte:** Die archivierte Tech Spec `wasm-geo-host` nennt noch `sqlx`-Migrationen und ältere WIT-Namen (Quelle: `docs/archive/design/wasm-geo-host.md:29`, `:53`, `:57-60`). Umgesetzt sind die `sqlite3`-CLI mit `migrations/20261125000000_init.sql` und WIT `wasmgeohost:media@0.3.0`.
+6. **Veraltete Archivtexte:** Die archivierte Tech Spec `wasm-geo-host` nennt noch `sqlx`-Migrationen und ältere WIT-Namen (Quelle: `docs/archive/design/wasm-geo-host.md:29`, `:53`, `:57-60`). Umgesetzt sind die `sqlite3`-CLI mit `migrations/20261125000000_init.sql` und WIT `wasmgeohost:media@0.4.0`.
 7. **Ortszuordnung nach Punkten** (Ziel 2, neu in 0.3.0):
    - `reversegeo` nimmt den nächsten GeoNames-Ort, nicht die Gemeinde, in der der Punkt liegt.
    - In Grenznähe kann der Ort im Nachbarland liegen (Trastevere → Vatican City); manche Stadtteile führt GeoNames als eigene Orte (Královské Vinohrady).
@@ -439,6 +441,12 @@ Punkt 16 ist mit 0.6.0 hinzugekommen; seine Einordnung am Ende hat der Maintaine
 20. **Web-Dashboard als Entwicklerhilfe** (Ziel 1, neu in 0.7.0 dokumentiert): `serve` hat keine Anmeldung, kein TLS und keine Zugriffskontrolle und liefert `raw_tags` mit exakten GPS-Werten aus (ADR 0001). Gemindert nur durch den Betrieb auf `127.0.0.1` (Quelle: `docs/security_de.md`, README Abschnitt 7).
 
 Die Punkte 17–20 sind mit 0.7.0 hinzugekommen; ihre Einordnung am Ende hat der Maintainer am 2026-11-29 bestätigt.
+
+21. **Kennzeichen nur, soweit OCR sie liest** (Ziel 1, neu in 0.8.0): `privacy-redact` schwärzt nur Kennzeichen, deren Text `ocr-text` erkennt. Sehr kleine, unscharfe oder verdeckte Kennzeichen sowie Kennzeichen nur aus Ziffern oder nur aus Buchstaben bleiben sichtbar; andere kurze Texte aus Buchstaben und Ziffern werden mitgeschwärzt. In der Messung mit zehn Commons-Fotos wurden alle neun lesbaren Kennzeichen gefunden (Quelle: ADR 0015, *Konsequenzen*; `docs/archive/prd/redact-plates.md`, *Nicht-Ziele*).
+22. **Kennzeichentext bleibt gespeichert** (Ziel 1, neu in 0.8.0): Der erkannte Text eines Kennzeichens steht weiter in `doc.ocr`, im Volltextindex und im OCR-Badge des Dashboards; geschwärzt werden nur die Pixel (Quelle: `docs/archive/prd/redact-plates.md`, *Nicht-Ziele*; `docs/security_de.md`).
+23. **Bestände vor 0.8.0** (Ziel 1, neu in 0.8.0): Dokumente früherer Läufe haben keine geschwärzten Kennzeichen und kein `plate_redaction`, bis sie mit `flagme-host reprocess --all` neu verarbeitet werden (Quelle: ADR 0015, *Konsequenzen*; ADR 0014).
+
+Die Punkte 21–23 sind mit 0.8.0 hinzugekommen; ihre Einordnung am Ende hat der Maintainer am 2026-11-29 bestätigt.
 
 # Glossar {#section-glossary}
 
