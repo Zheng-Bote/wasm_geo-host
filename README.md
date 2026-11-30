@@ -30,6 +30,7 @@
   - [5. Vector Similarity Search (`flagme-host similar`)](#5-vector-similarity-search-flagme-host-similar)
   - [6. Directory Watcher & Batch Ingest (`flagme-host watch`)](#6-directory-watcher-batch-ingest-flagme-host-watch)
   - [6b. Reprocess Ingested Photos (`flagme-host reprocess`)](#6b-reprocess-ingested-photos-flagme-host-reprocess)
+  - [6c. Plugin Cache (`kv` capability, `flagme-host kv clear`)](#6c-plugin-cache-kv-capability-flagme-host-kv-clear)
   - [7. Embedded Web Dashboard & REST/GeoJSON API (`flagme-host serve`)](#7-embedded-web-dashboard-restgeojson-api-flagme-host-serve)
     - [REST & GeoJSON Endpoints:](#rest-geojson-endpoints)
 - [Dual-Mode & Advanced Pipeline Execution Models](#dual-mode-advanced-pipeline-execution-models)
