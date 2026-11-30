@@ -1,6 +1,6 @@
 ---
 feature: storage-rusqlite
-status: accepted
+status: archived
 archive-after:
 touches:
   - crates/host/src/**
@@ -12,11 +12,12 @@ touches:
   - docs/build-instructions.md
   - docs/arc42.md
   - CHANGELOG.md
+release: 0.9.0
 ---
 
 # Tech Spec — SQLite im Host-Prozess mit rusqlite (`storage-rusqlite`)
 
-Setzt das PRD `docs/prd/storage-rusqlite.md` um. Die Verfassung hat Vorrang; diese Tech Spec darf sie präzisieren, nie lockern. Grundlage ist [ADR 0016](../adr/0016-storage-rusqlite.md).
+Setzt das PRD `docs/prd/storage-rusqlite.md` um. Die Verfassung hat Vorrang; diese Tech Spec darf sie präzisieren, nie lockern. Grundlage ist [ADR 0016](../../adr/0016-storage-rusqlite.md).
 
 ## Architektur
 

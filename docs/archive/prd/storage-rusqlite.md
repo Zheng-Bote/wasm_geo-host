@@ -1,6 +1,6 @@
 ---
 feature: storage-rusqlite
-status: accepted
+status: archived
 archive-after:
 touches:
   - crates/host/src/**
@@ -12,6 +12,7 @@ touches:
   - docs/build-instructions.md
   - docs/arc42.md
   - CHANGELOG.md
+release: 0.9.0
 ---
 
 # PRD — SQLite im Host-Prozess mit rusqlite (`storage-rusqlite`)
@@ -28,7 +29,7 @@ touches:
 
 ## Ziel
 
-`Storage` arbeitet im Host-Prozess mit `rusqlite` und mitgebautem SQLite ([ADR 0016](../adr/0016-storage-rusqlite.md)). Damit gilt:
+`Storage` arbeitet im Host-Prozess mit `rusqlite` und mitgebautem SQLite ([ADR 0016](../../adr/0016-storage-rusqlite.md)). Damit gilt:
 
 - `sqlite3` ist keine Laufzeitvoraussetzung mehr.
 - Alle Werte gehen als gebundene Parameter in die Abfragen.

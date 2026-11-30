@@ -1,6 +1,6 @@
 ---
 status: active
-release: 0.8.0
+release: 0.9.0
 ---
 <!--
 Gliederung: arc42-Template 9.1, © Dr. Peter Hruschka, Dr. Gernot Starke und Mitwirkende, https://arc42.org
@@ -18,7 +18,7 @@ Gliederung nach dem [arc42](https://arc42.org)-Template 9.1 (© Dr. Peter Hrusch
 
 WASM Geo Host (`flagme-host`) ist eine erweiterbare Medienverarbeitungsplattform in Rust. Sie reicht Fotos als `UnifiedDocument` durch eine konfigurierbare Pipeline von Plugins und speichert das Ergebnis in SQLite (Quelle: `docs/archive/prd/wasm-geo-host.md:26`).
 
-Die Plugins in Release 0.8.0 und ihre Aufgaben (Quelle: `README.md`, Abschnitt *Included Plugins*):
+Die Plugins in Release 0.9.0 und ihre Aufgaben (Quelle: `README.md`, Abschnitt *Included Plugins*):
 
 | Plugin | Aufgabe |
 |---|---|
@@ -361,8 +361,8 @@ offen: keine weiteren Infrastrukturelemente belegt.
 | [0013](adr/0013-thumbnail-cache-revalidation.md) | Thumbnails gehen mit einem ETag aus dem SHA-256 ihres Inhalts und `Cache-Control: private, no-cache` hinaus; ein passendes `If-None-Match` ergibt `304`. Ersetzt in 0012 nur die Zeile zu `max-age`. |
 | [0014](adr/0014-reprocess-full-pipeline.md) | `reprocess` lässt die ganze Pipeline aus dem Original laufen und ersetzt das gespeicherte Dokument in einer Transaktion; keine Auswahl einzelner Plugins, weil Plugins Felder früherer Stufen ändern (GPS). |
 | [0015](adr/0015-redact-plates-from-ocr.md) | `privacy-redact` schwärzt Kennzeichen aus den Textregionen von `ocr-text` (3–10 Buchstaben und Ziffern, je mindestens eins), ohne eigenes Modell; neues Feld `plate_redaction`, WIT `@0.4.0`; `display_source` nimmt das geschwärzte Bild bei Gesichtern **oder** Kennzeichen und keines, wenn eines davon scheitert. |
-| [0016](adr/0016-storage-rusqlite.md) | `Storage` nutzt SQLite im Host-Prozess über `rusqlite` (Feature `bundled`) statt der `sqlite3`-CLI; eine Verbindung je Operation, gebundene Parameter, Fremdschlüssel ausdrücklich aus, Busy-Timeout 10 s, Schema und Dateiformat unverändert; `init_schema` scheitert erkennbar. |
-| [0017](adr/0017-persistent-kv.md) | Die Capability `kv` speichert in der Tabelle `kv_store` von `media.db`; der Host trennt nach Plugin und nach Generation (SHA-256 aus Version der Komponente und Settings), löscht beim Start Einträge anderer Generationen, begrenzt Schlüssel auf 1 KiB und Werte auf 8 MiB; `flagme-host kv clear` leert den Speicher. |
+| [0016](adr/0016-storage-rusqlite.md) | `Storage` nutzt SQLite im Host-Prozess über `rusqlite` (Feature `bundled`) statt der `sqlite3`-CLI; eine Verbindung je Operation, gebundene Parameter, Fremdschlüssel ausdrücklich aus, Busy-Timeout 10 s, Schema und Dateiformat unverändert; `init_schema` scheitert erkennbar. (Seit 0.9.0.) |
+| [0017](adr/0017-persistent-kv.md) | Die Capability `kv` speichert in der Tabelle `kv_store` von `media.db`; der Host trennt nach Plugin und nach Generation (SHA-256 aus Version der Komponente und Settings), löscht beim Start Einträge anderer Generationen, begrenzt Schlüssel auf 1 KiB und Werte auf 8 MiB; `flagme-host kv clear` leert den Speicher. (Seit 0.9.0.) |
 
 # Qualitätsanforderungen {#section-quality-scenarios}
 
@@ -388,6 +388,8 @@ Die Qualitätsanforderungen konkretisieren die vier Qualitätsziele aus Abschnit
 | 2 Korrektheit der Daten | `flagme-host watch` importiert mit vier Workern viele Dateien gleichzeitig. | Jedes Dokument steht vollständig in `media.db`; ein Speichern, das trotz Wartezeit scheitert, ergibt eine `Failed`-Zeile und hinterlässt nichts. | `storage-concurrent-save` AC-1 bis AC-3, `crates/host/tests/storage_concurrent_save_test.rs` (seit 0.7.0) |
 | 1 Sicherheit und Isolation | Nach einem Wechsel von `privacy-redact.style` oder `gps_decimal_places` wird der Bestand mit `reprocess` neu verarbeitet. | Schwärzung und Koordinaten entsprechen den neuen Settings, berechnet aus dem Original; nicht mehr referenzierte Thumbnails sind gelöscht; der Browser zeigt beim nächsten Seitenaufruf die neuen Thumbnails. | `reprocess` AC-1 bis AC-3, `thumbnail-cache-revalidation` AC-1, AC-3, `crates/host/tests/reprocess_test.rs`, `crates/host/tests/thumbnail_cache_test.rs` (seit 0.7.0) |
 | 1 Sicherheit und Isolation | Ein Foto mit lesbarem Kfz-Kennzeichen, aber ohne Gesicht wird angezeigt; einmal fehlt das OCR-Ergebnis. | Das Kennzeichen ist im geschwärzten Bild und in allen Thumbnails unkenntlich; die Thumbnails kommen aus dem geschwärzten Bild. Ohne OCR-Ergebnis gibt es keine Vorschau (fail closed). | `redact-plates` AC-2, AC-4, AC-7, `crates/host/tests/redact_plates_test.rs` (seit 0.8.0) |
+| 2 Korrektheit der Daten | Dateiname, OCR-Text oder ein Tag enthalten Anführungszeichen, Tabulatoren, Zeilenumbrüche oder SQL-Fragmente; ein Suchbegriff enthält `'`. | Alle Werte kommen unverändert zurück, keine Tabelle ändert sich; die Suche liefert ein Ergebnis oder einen Fehler. Der Host braucht dafür kein `sqlite3`. | `storage-rusqlite` AC-1, AC-3, `crates/host/tests/storage_rusqlite_test.rs` (seit 0.9.0) |
+| 2 Korrektheit der Daten | Nach einer Änderung der Settings von `reversegeo` oder `weather-enrich` (oder einem Update) startet der Host neu und verarbeitet Fotos erneut. | Das Plugin sieht keine Cache-Einträge der alten Settings oder Version; beim Start sind sie gelöscht. Unveränderte Plugins behalten ihren Cache, `weather-enrich` fragt eine Stelle und Stunde nur einmal ab. | `persistent-kv` AC-3, AC-4, `crates/host/tests/persistent_kv_test.rs` (seit 0.9.0) |
 
 # Risiken und technische Schulden {#section-technical-risks}
 
@@ -400,20 +402,20 @@ Die Reihenfolge hat der Maintainer am 2026-11-26 bestätigt. Höchste Priorität
    - Restrisiko: Die Modellkarte von CLIP rät vom produktiven Einsatz ab; das Projekt nutzt eine feste Begriffsliste ohne Personenmerkmale.
 
    Quelle: ADR 0002, *Konsequenzen*; ADR 0009; ADR 0010.
-2. **Externes Programm zur Laufzeit** — behoben (ADR 0016):
+2. **Externes Programm zur Laufzeit** — behoben in 0.9.0 (ADR 0016):
    - Der Speicher hing bis 0.8.0 vom Kommandozeilenprogramm `sqlite3` ab. Jetzt nutzt er SQLite im Host-Prozess über `rusqlite` mit mitgebauter Bibliothek.
    - HTTP lief in 0.2.0 über ein externes Programm. Seit 0.3.0 läuft es im Host-Prozess mit `ureq`, mit festen Grenzen (2 s, 1 MiB, 5 Weiterleitungen; ADR 0007).
    - Restrisiko: Sicherheitsupdates von SQLite kommen nur mit einem Update von `rusqlite`/`libsqlite3-sys`, nicht über das Betriebssystem.
 
    Quelle: `crates/host/src/storage.rs`, ADR 0007, ADR 0016.
-3. **KV-Speicher** — behoben (ADR 0017): Bis 0.8.0 lag der Cache für Ortsnamen, Wetter und Duplikate nur im Arbeitsspeicher und ging mit dem Prozess verloren. Jetzt liegt er in der Tabelle `kv_store` von `media.db`, getrennt je Plugin und gültig nur für die aktuelle Version und die aktuellen Settings des Plugins.
+3. **KV-Speicher** — behoben in 0.9.0 (ADR 0017): Bis 0.8.0 lag der Cache für Ortsnamen, Wetter und Duplikate nur im Arbeitsspeicher und ging mit dem Prozess verloren. Jetzt liegt er in der Tabelle `kv_store` von `media.db`, getrennt je Plugin und gültig nur für die aktuelle Version und die aktuellen Settings des Plugins.
    - Restrisiko: Jede neue Version und jeder Profilwechsel mit anderen Settings leert den Speicher der betroffenen Plugins. Der Duplikatindex erkennt danach erst wieder Duplikate zu neu importierten oder neu verarbeiteten Fotos (`reprocess --all`).
    - `kv-get` und `kv-set` sind getrennte Aufrufe; der pHash-Index von `duplicate` kann bei parallelen Workern eine Zeile verlieren.
 
    Quelle: `crates/host/src/kv.rs`, ADR 0017.
 4. **Globale Ressourcengrenzen — behoben in 0.3.0:** Jedes Plugin kann eigene Grenzen bekommen (`plugins.<name>.resource_limits`); ohne Eintrag gilt die globale Grenze (Quelle: `docs/archive/prd/plugin-resource-limits.md`).
 5. **Startzeit — behoben in 0.3.0, mit Restrisiko:** Der Komponenten-Cache (ADR 0004) erspart ab dem zweiten Start das Kompilieren. Ein Prozess desselben Benutzers kann aber Code über den Cache-Ordner einschleusen (Quelle: ADR 0004, *Konsequenzen*; `docs/archive/prd/component-cache.md`).
-6. **Veraltete Archivtexte:** Die archivierte Tech Spec `wasm-geo-host` nennt noch `sqlx`-Migrationen und ältere WIT-Namen (Quelle: `docs/archive/design/wasm-geo-host.md:29`, `:53`, `:57-60`). Umgesetzt sind die `sqlite3`-CLI mit `migrations/20261125000000_init.sql` und WIT `wasmgeohost:media@0.4.0`.
+6. **Veraltete Archivtexte:** Die archivierte Tech Spec `wasm-geo-host` nennt noch `sqlx`-Migrationen und ältere WIT-Namen (Quelle: `docs/archive/design/wasm-geo-host.md:29`, `:53`, `:57-60`). Umgesetzt sind `rusqlite` (seit 0.9.0, ADR 0016; vorher die `sqlite3`-CLI) mit den Migrationen `20261125000000_init.sql` und `20261130000000_kv_store.sql` und WIT `wasmgeohost:media@0.4.0`.
 7. **Ortszuordnung nach Punkten** (Ziel 2, neu in 0.3.0):
    - `reversegeo` nimmt den nächsten GeoNames-Ort, nicht die Gemeinde, in der der Punkt liegt.
    - In Grenznähe kann der Ort im Nachbarland liegen (Trastevere → Vatican City); manche Stadtteile führt GeoNames als eigene Orte (Královské Vinohrady).

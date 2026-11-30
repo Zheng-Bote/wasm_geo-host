@@ -101,8 +101,8 @@ plugins:
     enabled: true
     capabilities: ['filesystem']
     settings:
-      style: 'pixelate'
+      style: 'blur'
       block_size: '16'
       fuzz_gps: 'true'
-      gps_decimal_places: '2'
+      gps_decimal_places: '3'
       strip_serials: 'true'
