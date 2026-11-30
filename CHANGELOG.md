@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Security notes** (#97): [`docs/security_de.md`](docs/security_de.md) describes the state of 0.8.0. Reprocessing is marked as fixed (`flagme-host reprocess --all`, ADR 0014) instead of telling users to delete `media.db`. The notes now say that `cache/working` holds **unredacted** working images (ADR 0011) that are not removed when photos are deleted; before, they called them redacted. Licence plate redaction and the `ocr-text` order check are listed under what the host secures.
+
 ## [0.8.0] - 2026-11-29
 
 ### Breaking
