@@ -6,6 +6,9 @@ use flagme_host::{
 /// Usage of `reprocess` (ADR 0014).
 const REPROCESS_USAGE: &str =
     "reprocess (--all | --id <ID> ...) [--config <CONFIG>] [--workers <N>] [--dry-run]";
+
+/// Usage of `kv` (ADR 0017).
+const KV_USAGE: &str = "kv clear [--plugin <NAME>] [--config <CONFIG>]";
 use wasm_geo_models::{FileInfo, UnifiedDocument};
 use std::path::Path;
 use std::sync::Arc;
@@ -29,8 +32,46 @@ async fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 2 {
         eprintln!("Usage: flagme-host [process|stream|search|similar] <FILE|QUERY|PHOTO_ID> [--config <CONFIG>] [--limit <N>]");
-        eprintln!("       flagme-host watch <DIR> [...] | serve [...] | {}", REPROCESS_USAGE);
+        eprintln!("       flagme-host watch <DIR> [...] | serve [...] | {} | {}", REPROCESS_USAGE, KV_USAGE);
         std::process::exit(1);
+    }
+
+    if args[1] == "kv" {
+        let usage_error = |msg: String| -> ! {
+            eprintln!("kv: {}", msg);
+            eprintln!("Usage: flagme-host {}", KV_USAGE);
+            std::process::exit(2);
+        };
+        if args.get(2).map(String::as_str) != Some("clear") {
+            usage_error("the only subcommand is 'clear'".to_string());
+        }
+        let rest = &args[3..];
+        let mut plugin: Option<String> = None;
+        let mut config_path = "config.yaml".to_string();
+        let mut i = 0;
+        while i < rest.len() {
+            let value = rest.get(i + 1).filter(|v| !v.starts_with("--")).cloned();
+            match rest[i].as_str() {
+                "--plugin" => plugin = Some(value.unwrap_or_else(|| usage_error("--plugin needs a name".to_string()))),
+                "--config" => config_path = value.unwrap_or_else(|| usage_error("--config needs a file".to_string())),
+                other => usage_error(format!("unknown argument '{}'", other)),
+            }
+            i += 2;
+        }
+        let config = if Path::new(&config_path).exists() {
+            AppConfig::load_from_file(&config_path)?
+        } else {
+            AppConfig::default()
+        };
+        Storage::new(&config.database_path).init_schema()?;
+        let removed = flagme_host::KvStore::new(config.database_path.clone())
+            .clear(plugin.as_deref())
+            .map_err(|e| anyhow::anyhow!("cannot clear the kv store in {}: {}", config.database_path, e))?;
+        match plugin {
+            Some(p) => println!("Removed {} KV entries of plugin '{}'", removed, p),
+            None => println!("Removed {} KV entries", removed),
+        }
+        return Ok(());
     }
 
     if args[1] == "reprocess" {

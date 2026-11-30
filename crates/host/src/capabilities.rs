@@ -1,7 +1,7 @@
 use flagme_sdk::{HostCapabilities, PluginError, PluginResult};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::{Arc, RwLock};
+use crate::kv::KvScope;
 use std::time::Duration;
 
 /// Total time limit of an outbound `http_get` request, including redirects (ADR 0007).
@@ -47,7 +47,8 @@ fn http_cause(e: &ureq::Error) -> String {
 pub struct CapabilityManager {
     plugin_name: String,
     granted_capabilities: HashSet<String>,
-    kv_store: Arc<RwLock<HashMap<String, String>>>,
+    /// The plugin's view on the persistent `kv` store (ADR 0017); `None`: no store.
+    kv: Option<KvScope>,
     secrets: HashMap<String, String>,
     http: ureq::Agent,
 }
@@ -56,7 +57,7 @@ impl CapabilityManager {
     pub fn new(
         plugin_name: impl Into<String>,
         granted: Vec<String>,
-        kv_store: Arc<RwLock<HashMap<String, String>>>,
+        kv: Option<KvScope>,
     ) -> Self {
         let mut set = HashSet::new();
         for cap in granted {
@@ -65,7 +66,7 @@ impl CapabilityManager {
         Self {
             plugin_name: plugin_name.into(),
             granted_capabilities: set,
-            kv_store,
+            kv,
             secrets: HashMap::new(),
             http: http_agent(),
         }
@@ -83,6 +84,11 @@ impl CapabilityManager {
 
     pub fn has_capability(&self, cap: &str) -> bool {
         self.granted_capabilities.contains(cap)
+    }
+
+    /// The persistent store, or `Err` if this manager has none.
+    fn kv_scope(&self) -> PluginResult<&KvScope> {
+        self.kv.as_ref().ok_or_else(|| PluginError::Io("kv: no store configured".to_string()))
     }
 
     fn check_capability(&self, cap: &str) -> PluginResult<()> {
@@ -167,19 +173,12 @@ impl HostCapabilities for CapabilityManager {
 
     fn kv_get(&self, key: &str) -> PluginResult<Option<String>> {
         self.check_capability("kv")?;
-        let store = self.kv_store.read().map_err(|_| {
-            PluginError::ProcessingFailed("KV lock poisoned".to_string())
-        })?;
-        Ok(store.get(key).cloned())
+        self.kv_scope()?.get(key)
     }
 
     fn kv_set(&self, key: &str, value: &str) -> PluginResult<()> {
         self.check_capability("kv")?;
-        let mut store = self.kv_store.write().map_err(|_| {
-            PluginError::ProcessingFailed("KV lock poisoned".to_string())
-        })?;
-        store.insert(key.to_string(), value.to_string());
-        Ok(())
+        self.kv_scope()?.set(key, value)
     }
 
     fn secret_get(&self, name: &str) -> PluginResult<Option<String>> {

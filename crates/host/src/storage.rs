@@ -61,9 +61,8 @@ impl Storage {
     /// Applies the schema to the SQLite database file (created if missing), then loads existing
     /// records into memory. `Err` if the database cannot be opened or the schema not applied (ADR 0016).
     pub fn init_schema(&self) -> anyhow::Result<()> {
-        let migration_sql = include_str!("../migrations/20261125000000_init.sql");
         self.open(Access::Write)
-            .and_then(|conn| conn.execute_batch(migration_sql))
+            .and_then(|conn| MIGRATIONS.iter().try_for_each(|sql| conn.execute_batch(sql)))
             .map_err(|e| anyhow::anyhow!("cannot initialise database {}: {}", self.db_path, e))?;
 
         self.load_existing_from_disk();
@@ -76,16 +75,7 @@ impl Storage {
     /// create the file; every connection waits up to [`BUSY_TIMEOUT_MS`] for locks and keeps foreign
     /// keys off, as the `sqlite3` CLI did before (the bundled SQLite turns them on by default).
     fn open(&self, access: Access) -> rusqlite::Result<Connection> {
-        let flags = match access {
-            Access::Read => OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-            Access::Write => {
-                OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX
-            }
-        };
-        let conn = Connection::open_with_flags(&self.db_path, flags)?;
-        conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
-        conn.pragma_update(None, "foreign_keys", "OFF")?;
-        Ok(conn)
+        open_connection(&self.db_path, access)
     }
 
     /// Loads existing documents from the SQLite database file into the in-memory caches. Errors are
@@ -333,13 +323,38 @@ impl Storage {
 /// How long a connection waits for a lock held by another connection or process, in milliseconds (issue #91).
 const BUSY_TIMEOUT_MS: u64 = 10_000;
 
+/// Schema migrations in order; `init_schema` applies all of them (each is idempotent).
+const MIGRATIONS: [&str; 2] = [
+    include_str!("../migrations/20261125000000_init.sql"),
+    // `kv_store` of the `kv` capability (ADR 0017).
+    include_str!("../migrations/20261130000000_kv_store.sql"),
+];
+
 /// What a connection is opened for (ADR 0016).
 #[derive(Clone, Copy)]
-enum Access {
+pub(crate) enum Access {
     /// `READ_ONLY`: never creates or changes the file.
     Read,
+    /// `READ_WRITE` without `CREATE`: changes an existing database, never creates one (ADR 0017).
+    ReadWrite,
     /// `READ_WRITE | CREATE`.
     Write,
+}
+
+/// Opens a connection to `path` for one operation (ADR 0016): every connection waits up to
+/// [`BUSY_TIMEOUT_MS`] for locks and keeps foreign keys off, as the `sqlite3` CLI did before
+/// (the bundled SQLite turns them on by default).
+pub(crate) fn open_connection(path: &str, access: Access) -> rusqlite::Result<Connection> {
+    let flags = OpenFlags::SQLITE_OPEN_NO_MUTEX
+        | match access {
+            Access::Read => OpenFlags::SQLITE_OPEN_READ_ONLY,
+            Access::ReadWrite => OpenFlags::SQLITE_OPEN_READ_WRITE,
+            Access::Write => OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
+        };
+    let conn = Connection::open_with_flags(path, flags)?;
+    conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
+    conn.pragma_update(None, "foreign_keys", "OFF")?;
+    Ok(conn)
 }
 
 /// Tables with one or more rows per photo, keyed by `photo_id` (`photos` itself is keyed by `id`).

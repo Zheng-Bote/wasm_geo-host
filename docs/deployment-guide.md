@@ -56,3 +56,7 @@ Runtime requirements on the host system: for plugins with the `http` grant, the 
    - The stored document is replaced in one transaction; unreferenced thumbnails and redacted images are deleted. If a stage fails, `media.db` keeps the previous state and the photo is reported as `Failed`.
    - Exit code `0` without failures, `1` if a photo failed, `2` for invalid arguments (`--all` and `--id` together or neither, `--workers` outside 1–64).
    - Restart a running `serve` afterwards so that its in-memory cache shows the new metadata.
+11. **Plugin Cache (`kv` capability)**:
+   - The cache of `reversegeo`, `duplicate` and `weather-enrich` is the table `kv_store` in `media.db` ([ADR 0017](adr/0017-persistent-kv.md)); back it up and protect it with the library. It holds place names, weather data and file hashes, nothing that is not also in the documents.
+   - Entries are separated per plugin and valid only for the current component version and plugin settings; at start the host deletes the entries of other versions or settings. Two processes with different settings on the same `media.db` delete each other's entries.
+   - `flagme-host kv clear [--plugin <NAME>] --config config.yaml` empties it and prints the number of removed entries.

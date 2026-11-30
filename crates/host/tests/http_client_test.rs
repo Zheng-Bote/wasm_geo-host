@@ -5,14 +5,13 @@ mod common;
 use flagme_host::capabilities::{HTTP_MAX_RESPONSE_BYTES, HTTP_USER_AGENT};
 use flagme_host::CapabilityManager;
 use flagme_sdk::{HostCapabilities, PluginError};
-use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn manager() -> CapabilityManager {
-    CapabilityManager::new("test", vec!["http".to_string()], Arc::new(RwLock::new(HashMap::new())))
+    CapabilityManager::new("test", vec!["http".to_string()], None)
 }
 
 /// Reads the request line and headers; returns the path and the `User-Agent`.

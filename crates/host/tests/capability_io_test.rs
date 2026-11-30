@@ -12,7 +12,7 @@ use flagme_sdk::{
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 use common::repo_root;
 
@@ -84,7 +84,7 @@ fn runtime(grant: bool, out_dir: &Path) -> PluginRuntime {
 /// Runs a plugin with a test engine directly against a capability manager. Test engines
 /// cannot be compiled into the shipped components (ADR 0002), so these plugins run natively.
 fn run_with_engine(plugin: &dyn Plugin, grant: bool, doc: UnifiedDocument) -> UnifiedDocument {
-    let caps = CapabilityManager::new(plugin.name(), grants(grant), Arc::new(RwLock::new(HashMap::new())));
+    let caps = CapabilityManager::new(plugin.name(), grants(grant), None);
     plugin.process(doc, &PluginContext::new(Arc::new(caps))).unwrap()
 }
 
@@ -159,7 +159,7 @@ fn manager(granted: &[&str]) -> CapabilityManager {
     CapabilityManager::new(
         "test-plugin",
         granted.iter().map(|s| s.to_string()).collect(),
-        Arc::new(RwLock::new(HashMap::new())),
+        None,
     )
 }
 

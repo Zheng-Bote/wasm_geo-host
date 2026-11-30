@@ -5,10 +5,9 @@ use flagme_host::CapabilityManager;
 use flagme_plugin_reversegeo::ReverseGeoPlugin;
 use flagme_plugin_weather_enrich::WeatherEnrichPlugin;
 use flagme_sdk::*;
-use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 
 /// Minimal local HTTP server: `/ok` → 200 with a body, `/missing` → 404, `/broken` → 500,
 /// `/empty` → 200 without body, `/garbage` → 200 with a non-JSON body. Returns the base URL.
@@ -53,8 +52,15 @@ fn unreachable_url() -> String {
     format!("http://{}/nothing", addr)
 }
 
+/// Real `CapabilityManager` with the persistent `kv` store on a fresh database (ADR 0017).
 fn manager() -> CapabilityManager {
-    CapabilityManager::new("test", vec!["http".to_string(), "kv".to_string()], Arc::new(RwLock::new(HashMap::new())))
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let dir = common::temp_dir(&format!("http_get_kv_{}", n));
+    let db = dir.join("media.db").to_string_lossy().to_string();
+    flagme_host::Storage::new(&db).init_schema().unwrap();
+    let kv = flagme_host::KvScope::new(flagme_host::KvStore::new(db), "test", "gen");
+    CapabilityManager::new("test", vec!["http".to_string(), "kv".to_string()], Some(kv))
 }
 
 /// The real `CapabilityManager` for HTTP and KV, recording warnings and KV writes.

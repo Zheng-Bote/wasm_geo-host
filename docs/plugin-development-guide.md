@@ -77,6 +77,12 @@ plugins:
 
 Plugins access system resources **only** through `ctx.capabilities` (constitution *Security* 1–2): `fs_read`, `fs_write`, `fs_modified` (`filesystem`), `http_get` (`http`), `kv_get`/`kv_set` (`kv`), `secret_get`, `log`. Never use `std::fs`, `std::process` or external programs in a plugin; `crates/host/tests/capability_io_test.rs` checks this for every plugin under `plugins/*/src`. If a capability is denied, leave the affected field empty and log a warning ([ADR 0002](adr/0002-plugins-without-engine-no-output.md)).
 
+`kv_get`/`kv_set` use the table `kv_store` in `media.db` ([ADR 0017](adr/0017-persistent-kv.md)):
+
+- Entries survive restarts. The host keeps them **per plugin** (you cannot read another plugin's keys) and per **generation**, a fingerprint of your component version and your settings in `config.yaml`. A new version or changed settings start with an empty store, so never cache results that a setting would change without also accepting that the cache is dropped with it.
+- Keys are at most 1 KiB, values at most 8 MiB; larger ones give `Err(PluginError::Io)` and leave the old value.
+- Treat every `kv` error like a cache miss: the store can be unavailable (e.g. a database without `init_schema`), and `kv_get` and `kv_set` are two separate calls, not one atomic update.
+
 ### 4. Read pixels from the working image
 
 A plugin that processes pixels reads the **working image**, not `doc.file.path` ([ADR 0011](adr/0011-working-image-pure-rust-decoders.md)):
