@@ -38,8 +38,11 @@ fn start(dir: &Path, inbox: &Path, config: &Path, extra: &[&str]) -> common::Wat
 }
 
 fn photo_count(dir: &Path) -> i64 {
-    let out = Command::new("sqlite3").arg(dir.join("media.db")).arg("SELECT count(*) FROM photos;").output().unwrap();
-    String::from_utf8_lossy(&out.stdout).trim().parse().unwrap_or(0)
+    // The database does not exist until the first file is saved.
+    if !dir.join("media.db").exists() {
+        return 0;
+    }
+    common::sql(&dir.join("media.db"), "SELECT count(*) FROM photos;").parse().unwrap_or(0)
 }
 
 fn apollo() -> Vec<u8> {

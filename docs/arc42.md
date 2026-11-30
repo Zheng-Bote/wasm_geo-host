@@ -86,7 +86,8 @@ Die Priorität hat der Maintainer festgelegt (Quelle: Entscheidung des Maintaine
 **Technik**
 - Zielplattform der Plugins ist `wasm32-wasip2`. Sie werden mit dem Feature `component` gebaut (Quelle: `README.md:180-190`).
 - Das Bauen braucht Rust 1.97 oder neuer, weil Wasmtime 51 das verlangt (Quelle: `CHANGELOG.md`, Abschnitt 0.2.0 *Breaking*).
-- Zur Laufzeit ruft der Host das Kommandozeilenprogramm `sqlite3` (Speicher) auf. Die Capability `http` lief in 0.2.0 über ein externes Programm; seit 0.3.0 läuft sie im Host-Prozess mit `ureq` und den System-Zertifikaten (Quelle: `crates/host/src/storage.rs:66`, ADR 0007).
+- Zur Laufzeit startet der Host kein externes Programm. Der Speicher nutzt SQLite im Host-Prozess über `rusqlite` mit mitgebauter Bibliothek (ADR 0016; bis 0.8.0 das Kommandozeilenprogramm `sqlite3`). Die Capability `http` lief in 0.2.0 über ein externes Programm; seit 0.3.0 läuft sie im Host-Prozess mit `ureq` und den System-Zertifikaten (Quelle: `crates/host/src/storage.rs`, ADR 0007, ADR 0016).
+- Zum Bauen ist ein C-Compiler nötig: für das mitgebaute SQLite und für `ring` (Quelle: `docs/build-instructions.md`).
 
 **Nicht-Ziele** (Quelle: `docs/archive/prd/wasm-geo-host.md:47-48`)
 - Kein Betrieb verteilt im Cluster.
@@ -116,7 +117,7 @@ flowchart LR
 | Browser, Integratoren | HTTP: `/api/photos`, `/api/photos/:id`, `/api/photos/:id/thumbnail/:size`, `/api/map/markers` (GeoJSON), `/api/search` | `crates/host/src/server.rs:73-77` |
 | Dateisystem | Medien lesen, Vorschaubilder und geschwärzte Bilder schreiben, Importordner überwachen (`notify`) | `crates/host/src/capabilities.rs`, `crates/host/src/watcher.rs:172` |
 | Nominatim, Open-Meteo | HTTPS im Host-Prozess über `ureq` (seit 0.3.0; 2 s, 1 MiB, 5 Weiterleitungen, System-Zertifikate, Proxy aus der Umgebung), nur für Plugins mit dem Grant `http` | `crates/host/src/capabilities.rs`, ADR 0007 |
-| SQLite (`media.db`) | `sqlite3`-CLI über stdin | `crates/host/src/storage.rs:63-66` |
+| SQLite (`media.db`) | im Host-Prozess über `rusqlite` (mitgebaut, FTS5), eine Verbindung je Operation, gebundene Parameter, Fremdschlüssel aus (ADR 0016) | `crates/host/src/storage.rs` (`open`, `write_document`) |
 
 # Lösungsstrategie {#section-solution-strategy}
 
@@ -182,7 +183,7 @@ flowchart TB
 | `ComponentEngine` | Wasmtime-Engine, Linker (WASI + `host-capabilities`), Epoch-Ticker; `Store` je Aufruf mit Speichergrenze und Zeitgrenze | `crates/host/src/component.rs:23`, `:34`, `:43`, `:163-179` |
 | `CapabilityManager` | prüft die Grants (`filesystem`, `http`, `kv`, `secrets`) und führt den Zugriff aus | `crates/host/src/capabilities.rs` |
 | `Pipeline` | ruft die Stufen in der Reihenfolge von `config.pipeline` auf (`run`) und speichert das Ergebnis (`process`) | `crates/host/src/pipeline.rs` (`run`, `process`) |
-| `Storage` | Schema aus `migrations/20261125000000_init.sql`: relationale Tabellen, FTS5 `photos_fts`, `photo_embeddings`, `documents_store`. Jedes Dokument wird in einer Transaktion gespeichert, jeder `sqlite3`-Aufruf wartet bis zu 10 s auf Sperren, Fehler werden gemeldet (seit 0.7.0, #91); `replace_document` ersetzt alle Zeilen eines Fotos (ADR 0014) | `crates/host/src/storage.rs` (`save_document`, `replace_document`, `run_script`), `crates/host/migrations/20261125000000_init.sql` |
+| `Storage` | Schema aus `migrations/20261125000000_init.sql`: relationale Tabellen, FTS5 `photos_fts`, `photo_embeddings`, `documents_store`. Jedes Dokument wird in einer Transaktion (`BEGIN IMMEDIATE`) gespeichert, jede Verbindung wartet bis zu 10 s auf Sperren, Fehler werden gemeldet (seit 0.7.0, #91); `replace_document` ersetzt alle Zeilen eines Fotos (ADR 0014). SQLite läuft im Host-Prozess über `rusqlite` mit gebundenen Parametern (ADR 0016) | `crates/host/src/storage.rs` (`open`, `write`, `write_document`, `save_document`, `replace_document`), `crates/host/migrations/20261125000000_init.sql` |
 | `DirectoryWatcher` | `notify`-Ereignisse mit Wartezeit bis zum fertigen Schreiben (`watch.settle_ms`, seit 0.6.0), Worker-Pool, Duplikatsprüfung über SHA-256, Einordnen in die Zielbibliothek, Zusammenfassung des ersten Scans und `--once` (seit 0.6.0) | `crates/host/src/watcher.rs` (`run`, `debounce`, `process_single_file`) |
 | Reprocess | verarbeitet gespeicherte Fotos mit der aktuellen Konfiguration neu: ganze Pipeline aus dem Original, Dokument ersetzen, nicht mehr referenzierte Anzeige-Dateien löschen (ADR 0014, seit 0.7.0) | `crates/host/src/reprocess.rs` (`run`, `reprocess_one`) |
 | Web-Server | REST- und GeoJSON-Routen, eingebettete Web-Oberfläche als Entwicklerhilfe; Thumbnails mit ETag aus dem Inhalt und Revalidierung (ADR 0013, seit 0.7.0) | `crates/host/src/server.rs:29`, `:73-77`, `:300` |
@@ -296,12 +297,10 @@ flowchart LR
         Host["bin/flagme-host"]
         Komp["plugins/flagme_plugin_*.wasm"]
         Conf["config.yaml (plugin_dir)"]
-        Sqlite["sqlite3 CLI"]
     end
     Host -->|"lädt"| Komp
     Host -->|"liest"| Conf
-    Host -->|"stdin"| Sqlite
-    Sqlite --> DB[("media.db")]
+    Host -->|"SQLite im Prozess (rusqlite)"| DB[("media.db")]
     Host -->|"http-Capability (ureq, TLS)"| Web["Nominatim, Open-Meteo"]
     Host --> Cache[("cache/ (Vorschaubilder, geschwärzte Bilder)")]
 ```
@@ -361,6 +360,7 @@ offen: keine weiteren Infrastrukturelemente belegt.
 | [0013](adr/0013-thumbnail-cache-revalidation.md) | Thumbnails gehen mit einem ETag aus dem SHA-256 ihres Inhalts und `Cache-Control: private, no-cache` hinaus; ein passendes `If-None-Match` ergibt `304`. Ersetzt in 0012 nur die Zeile zu `max-age`. |
 | [0014](adr/0014-reprocess-full-pipeline.md) | `reprocess` lässt die ganze Pipeline aus dem Original laufen und ersetzt das gespeicherte Dokument in einer Transaktion; keine Auswahl einzelner Plugins, weil Plugins Felder früherer Stufen ändern (GPS). |
 | [0015](adr/0015-redact-plates-from-ocr.md) | `privacy-redact` schwärzt Kennzeichen aus den Textregionen von `ocr-text` (3–10 Buchstaben und Ziffern, je mindestens eins), ohne eigenes Modell; neues Feld `plate_redaction`, WIT `@0.4.0`; `display_source` nimmt das geschwärzte Bild bei Gesichtern **oder** Kennzeichen und keines, wenn eines davon scheitert. |
+| [0016](adr/0016-storage-rusqlite.md) | `Storage` nutzt SQLite im Host-Prozess über `rusqlite` (Feature `bundled`) statt der `sqlite3`-CLI; eine Verbindung je Operation, gebundene Parameter, Fremdschlüssel ausdrücklich aus, Busy-Timeout 10 s, Schema und Dateiformat unverändert; `init_schema` scheitert erkennbar. |
 
 # Qualitätsanforderungen {#section-quality-scenarios}
 
@@ -398,11 +398,12 @@ Die Reihenfolge hat der Maintainer am 2026-11-26 bestätigt. Höchste Priorität
    - Restrisiko: Die Modellkarte von CLIP rät vom produktiven Einsatz ab; das Projekt nutzt eine feste Begriffsliste ohne Personenmerkmale.
 
    Quelle: ADR 0002, *Konsequenzen*; ADR 0009; ADR 0010.
-2. **Externes Programm zur Laufzeit:**
-   - Der Speicher hängt vom Kommandozeilenprogramm `sqlite3` ab.
+2. **Externes Programm zur Laufzeit** — behoben (ADR 0016):
+   - Der Speicher hing bis 0.8.0 vom Kommandozeilenprogramm `sqlite3` ab. Jetzt nutzt er SQLite im Host-Prozess über `rusqlite` mit mitgebauter Bibliothek.
    - HTTP lief in 0.2.0 über ein externes Programm. Seit 0.3.0 läuft es im Host-Prozess mit `ureq`, mit festen Grenzen (2 s, 1 MiB, 5 Weiterleitungen; ADR 0007).
+   - Restrisiko: Sicherheitsupdates von SQLite kommen nur mit einem Update von `rusqlite`/`libsqlite3-sys`, nicht über das Betriebssystem.
 
-   Quelle: `crates/host/src/storage.rs:66`, ADR 0007.
+   Quelle: `crates/host/src/storage.rs`, ADR 0007, ADR 0016.
 3. **KV-Speicher nur im Arbeitsspeicher:** Der Cache für Ortsnamen und Wetter geht mit dem Prozess verloren. Nach einem Neustart fragt der Host die externen Dienste deshalb erneut ab. Seit 0.3.0 löst `reversegeo` die meisten Orte offline auf, das trifft also vor allem `weather-enrich` (Quelle: `crates/host/src/runtime.rs`).
 4. **Globale Ressourcengrenzen — behoben in 0.3.0:** Jedes Plugin kann eigene Grenzen bekommen (`plugins.<name>.resource_limits`); ohne Eintrag gilt die globale Grenze (Quelle: `docs/archive/prd/plugin-resource-limits.md`).
 5. **Startzeit — behoben in 0.3.0, mit Restrisiko:** Der Komponenten-Cache (ADR 0004) erspart ab dem zweiten Start das Kompilieren. Ein Prozess desselben Benutzers kann aber Code über den Cache-Ordner einschleusen (Quelle: ADR 0004, *Konsequenzen*; `docs/archive/prd/component-cache.md`).

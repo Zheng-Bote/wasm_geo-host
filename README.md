@@ -147,18 +147,18 @@ flowchart LR
    ```bash
    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
    ```
-2. **Add WASM target & tools**:
+2. **Add WASM target**:
    ```bash
    rustup target add wasm32-wasip2
-   brew install sqlite
    ```
+   A C compiler is needed for the bundled SQLite and the TLS library (`xcode-select --install` if the Xcode Command Line Tools are missing). No `sqlite3` program is needed: the host has SQLite built in ([ADR 0016](docs/adr/0016-storage-rusqlite.md)).
 
 ### Linux (Ubuntu / Debian / RHEL)
 
 1. **Install Rust and build essentials**:
    ```bash
    # Debian / Ubuntu
-   sudo apt update && sudo apt install -y build-essential pkg-config libssl-dev sqlite3 curl ca-certificates  # curl only for rustup; ca-certificates for HTTPS of the http capability
+   sudo apt update && sudo apt install -y build-essential pkg-config libssl-dev curl ca-certificates  # build-essential: C compiler for the bundled SQLite; curl only for rustup; ca-certificates for HTTPS of the http capability
    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
    ```
 2. **Add WASM target**:
@@ -371,7 +371,7 @@ cargo run -p flagme-host -- watch /media/import/ \
 flagme-host watch /media/import/ --target-dir /media/library/ --config config.yaml --once || echo "some files failed"
 ```
 
-- **Several workers, one database:** each document is saved in one transaction; a worker waits up to 10 s for another one's lock. A save that still fails is reported as `Failed` and stores nothing. Before the fix for #91, concurrent workers could lose documents or store them only partly while reporting `Processed`. Check an existing `media.db` with
+- **Several workers, one database:** each document is saved in one transaction; a worker waits up to 10 s for another one's lock. A save that still fails is reported as `Failed` and stores nothing. Before the fix for #91, concurrent workers could lose documents or store them only partly while reporting `Processed`. Check an existing `media.db` with the optional `sqlite3` command-line tool (the host itself does not need it, ADR 0016)
 
   ```bash
   sqlite3 media.db "SELECT photo_id FROM documents_store WHERE photo_id NOT IN (SELECT id FROM photos);

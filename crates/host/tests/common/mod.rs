@@ -405,3 +405,40 @@ impl Drop for WatchDaemon {
         let _ = self.child.wait();
     }
 }
+
+/// Runs one or more statements on `db` with `rusqlite` and returns the rows like the `sqlite3` CLI
+/// in its default mode: columns joined by `|`, rows by `\n`, `NULL` as empty text
+/// (`storage-rusqlite`). Statements without rows (e.g. `CREATE TRIGGER`) are executed as well.
+pub fn sql(db: &Path, query: &str) -> String {
+    use rusqlite::fallible_iterator::FallibleIterator as _;
+    use rusqlite::types::ValueRef;
+    let conn = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .unwrap_or_else(|e| panic!("cannot open {}: {}", db.display(), e));
+    conn.busy_timeout(std::time::Duration::from_secs(10)).unwrap();
+    let mut lines = Vec::new();
+    let mut batch = rusqlite::Batch::new(&conn, query);
+    while let Some(mut stmt) = batch.next().unwrap_or_else(|e| panic!("{}: {}", query, e)) {
+        let cols = stmt.column_count();
+        let mut rows = stmt.raw_query();
+        while let Some(row) = rows.next().unwrap_or_else(|e| panic!("{}: {}", query, e)) {
+            let cells: Vec<String> = (0..cols)
+                .map(|i| match row.get_ref(i).unwrap() {
+                    ValueRef::Null => String::new(),
+                    ValueRef::Integer(n) => n.to_string(),
+                    ValueRef::Real(f) => f.to_string(),
+                    ValueRef::Text(t) => String::from_utf8_lossy(t).to_string(),
+                    ValueRef::Blob(b) => String::from_utf8_lossy(b).to_string(),
+                })
+                .collect();
+            lines.push(cells.join("|"));
+        }
+    }
+    lines.join("\n")
+}
+
+/// Executes statements without a result (e.g. `CREATE TRIGGER`) on `db` with `rusqlite`.
+pub fn sql_exec(db: &Path, statements: &str) {
+    let conn = rusqlite::Connection::open(db).unwrap();
+    conn.busy_timeout(std::time::Duration::from_secs(10)).unwrap();
+    conn.execute_batch(statements).unwrap_or_else(|e| panic!("{}: {}", statements, e));
+}
