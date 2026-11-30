@@ -3,7 +3,8 @@ use crate::component::{CacheStats, ComponentEngine, HostState, MediaPluginPre};
 use crate::config::{AppConfig, ResourceLimits};
 use flagme_sdk::{PluginError, PluginResult, UnifiedDocument};
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, RwLock};
+use crate::kv::{KvScope, KvStore};
+use std::sync::{Arc, Mutex};
 
 /// A plugin loaded from its Wasm component.
 struct LoadedPlugin {
@@ -11,6 +12,8 @@ struct LoadedPlugin {
     version: String,
     /// Effective limits: `plugins.<name>.resource_limits` over the global `resource_limits`.
     limits: ResourceLimits,
+    /// Generation of its `kv` entries: component version + settings (ADR 0017).
+    kv_generation: String,
 }
 
 /// Plugin host runtime: loads every enabled pipeline plugin from its Wasm component
@@ -18,7 +21,8 @@ struct LoadedPlugin {
 pub struct PluginRuntime {
     config: AppConfig,
     engine: ComponentEngine,
-    kv_store: Arc<RwLock<HashMap<String, String>>>,
+    /// Persistent `kv` store in `database_path` (ADR 0017).
+    kv: KvStore,
     /// HTTP client shared by all plugins (ADR 0007).
     http: ureq::Agent,
     warned: Arc<Mutex<HashSet<String>>>,
@@ -65,12 +69,23 @@ impl PluginRuntime {
                 );
             }
             tracing::debug!(plugin = %name, version = %version, path = %path.display(), "Loaded plugin component");
-            plugins.insert(name.clone(), LoadedPlugin { pre, version, limits });
+            let kv_generation = crate::kv::generation(&version, &cfg.settings);
+            plugins.insert(name.clone(), LoadedPlugin { pre, version, limits, kv_generation });
+        }
+        let kv = KvStore::new(config.database_path.clone());
+        if kv.is_available() {
+            for (name, plugin) in &plugins {
+                match kv.prune(name, &plugin.kv_generation) {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(plugin = %name, removed = n, "Removed kv entries of an earlier version or other settings"),
+                    Err(e) => tracing::warn!(plugin = %name, error = %e, "Cannot remove outdated kv entries"),
+                }
+            }
         }
         Ok(Self {
             config,
             engine,
-            kv_store: Arc::new(RwLock::new(HashMap::new())),
+            kv,
             http: crate::capabilities::http_agent(),
             warned: Arc::new(Mutex::new(HashSet::new())),
             plugins,
@@ -91,7 +106,8 @@ impl PluginRuntime {
             PluginError::ProcessingFailed(format!("Plugin '{}' not loaded", name))
         })?;
 
-        let caps = CapabilityManager::new(name, cfg.capabilities.clone(), self.kv_store.clone())
+        let kv = KvScope::new(self.kv.clone(), name, plugin.kv_generation.clone());
+        let caps = CapabilityManager::new(name, cfg.capabilities.clone(), Some(kv))
             .with_http_agent(self.http.clone());
         let start = std::time::Instant::now();
         tracing::debug!(plugin = %name, "Invoking plugin");

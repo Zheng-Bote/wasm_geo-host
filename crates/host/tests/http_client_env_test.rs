@@ -3,14 +3,12 @@
 
 use flagme_host::CapabilityManager;
 use flagme_sdk::{HostCapabilities, PluginError};
-use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::sync::mpsc;
-use std::sync::{Arc, RwLock};
 
 fn manager() -> CapabilityManager {
-    CapabilityManager::new("test", vec!["http".to_string()], Arc::new(RwLock::new(HashMap::new())))
+    CapabilityManager::new("test", vec!["http".to_string()], None)
 }
 
 /// Server that answers every request with `body` and reports the request line. A `CONNECT`

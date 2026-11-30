@@ -225,7 +225,7 @@ impl ComponentEngine {
         pre: &MediaPluginPre<HostState>,
         limits: &ResourceLimits,
     ) -> anyhow::Result<(String, String)> {
-        let caps = CapabilityManager::new("<load>", Vec::new(), Default::default());
+        let caps = CapabilityManager::new("<load>", Vec::new(), None);
         let mut store = self.store(caps, limits, Default::default());
         let plugin = pre.instantiate(&mut store).map_err(|e| anyhow::anyhow!("{:#}", e))?;
         let name = plugin.call_name(&mut store).map_err(|e| anyhow::anyhow!("{:#}", e))?;

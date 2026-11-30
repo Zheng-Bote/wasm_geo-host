@@ -179,7 +179,8 @@ flowchart TB
 
 | Baustein | Verantwortung | Quelle |
 |---|---|---|
-| `PluginRuntime` | lädt jedes aktivierte Plugin der Pipeline aus `path` oder `<plugin_dir>/flagme_plugin_<name>.wasm`, prüft den `name`-Export, hält den gemeinsamen KV-Speicher im Arbeitsspeicher | `crates/host/src/runtime.rs:30-57`, `crates/host/src/config.rs:203` |
+| `PluginRuntime` | lädt jedes aktivierte Plugin der Pipeline aus `path` oder `<plugin_dir>/flagme_plugin_<name>.wasm`, prüft den `name`-Export, berechnet je Plugin die Generation seiner KV-Einträge und löscht beim Start Einträge anderer Generationen (ADR 0017) | `crates/host/src/runtime.rs`, `crates/host/src/config.rs:203` |
+| `KvStore` / `KvScope` | Speicher der Capability `kv` in der Tabelle `kv_store` von `media.db`: getrennt je Plugin und Generation (Version der Komponente + Settings), Schlüssel ≤ 1 KiB, Werte ≤ 8 MiB, legt nie eine Datenbank an; `flagme-host kv clear` leert ihn (ADR 0017) | `crates/host/src/kv.rs`, `crates/host/migrations/20261130000000_kv_store.sql` |
 | `ComponentEngine` | Wasmtime-Engine, Linker (WASI + `host-capabilities`), Epoch-Ticker; `Store` je Aufruf mit Speichergrenze und Zeitgrenze | `crates/host/src/component.rs:23`, `:34`, `:43`, `:163-179` |
 | `CapabilityManager` | prüft die Grants (`filesystem`, `http`, `kv`, `secrets`) und führt den Zugriff aus | `crates/host/src/capabilities.rs` |
 | `Pipeline` | ruft die Stufen in der Reihenfolge von `config.pipeline` auf (`run`) und speichert das Ergebnis (`process`) | `crates/host/src/pipeline.rs` (`run`, `process`) |
@@ -361,6 +362,7 @@ offen: keine weiteren Infrastrukturelemente belegt.
 | [0014](adr/0014-reprocess-full-pipeline.md) | `reprocess` lässt die ganze Pipeline aus dem Original laufen und ersetzt das gespeicherte Dokument in einer Transaktion; keine Auswahl einzelner Plugins, weil Plugins Felder früherer Stufen ändern (GPS). |
 | [0015](adr/0015-redact-plates-from-ocr.md) | `privacy-redact` schwärzt Kennzeichen aus den Textregionen von `ocr-text` (3–10 Buchstaben und Ziffern, je mindestens eins), ohne eigenes Modell; neues Feld `plate_redaction`, WIT `@0.4.0`; `display_source` nimmt das geschwärzte Bild bei Gesichtern **oder** Kennzeichen und keines, wenn eines davon scheitert. |
 | [0016](adr/0016-storage-rusqlite.md) | `Storage` nutzt SQLite im Host-Prozess über `rusqlite` (Feature `bundled`) statt der `sqlite3`-CLI; eine Verbindung je Operation, gebundene Parameter, Fremdschlüssel ausdrücklich aus, Busy-Timeout 10 s, Schema und Dateiformat unverändert; `init_schema` scheitert erkennbar. |
+| [0017](adr/0017-persistent-kv.md) | Die Capability `kv` speichert in der Tabelle `kv_store` von `media.db`; der Host trennt nach Plugin und nach Generation (SHA-256 aus Version der Komponente und Settings), löscht beim Start Einträge anderer Generationen, begrenzt Schlüssel auf 1 KiB und Werte auf 8 MiB; `flagme-host kv clear` leert den Speicher. |
 
 # Qualitätsanforderungen {#section-quality-scenarios}
 
@@ -404,7 +406,11 @@ Die Reihenfolge hat der Maintainer am 2026-11-26 bestätigt. Höchste Priorität
    - Restrisiko: Sicherheitsupdates von SQLite kommen nur mit einem Update von `rusqlite`/`libsqlite3-sys`, nicht über das Betriebssystem.
 
    Quelle: `crates/host/src/storage.rs`, ADR 0007, ADR 0016.
-3. **KV-Speicher nur im Arbeitsspeicher:** Der Cache für Ortsnamen und Wetter geht mit dem Prozess verloren. Nach einem Neustart fragt der Host die externen Dienste deshalb erneut ab. Seit 0.3.0 löst `reversegeo` die meisten Orte offline auf, das trifft also vor allem `weather-enrich` (Quelle: `crates/host/src/runtime.rs`).
+3. **KV-Speicher** — behoben (ADR 0017): Bis 0.8.0 lag der Cache für Ortsnamen, Wetter und Duplikate nur im Arbeitsspeicher und ging mit dem Prozess verloren. Jetzt liegt er in der Tabelle `kv_store` von `media.db`, getrennt je Plugin und gültig nur für die aktuelle Version und die aktuellen Settings des Plugins.
+   - Restrisiko: Jede neue Version und jeder Profilwechsel mit anderen Settings leert den Speicher der betroffenen Plugins. Der Duplikatindex erkennt danach erst wieder Duplikate zu neu importierten oder neu verarbeiteten Fotos (`reprocess --all`).
+   - `kv-get` und `kv-set` sind getrennte Aufrufe; der pHash-Index von `duplicate` kann bei parallelen Workern eine Zeile verlieren.
+
+   Quelle: `crates/host/src/kv.rs`, ADR 0017.
 4. **Globale Ressourcengrenzen — behoben in 0.3.0:** Jedes Plugin kann eigene Grenzen bekommen (`plugins.<name>.resource_limits`); ohne Eintrag gilt die globale Grenze (Quelle: `docs/archive/prd/plugin-resource-limits.md`).
 5. **Startzeit — behoben in 0.3.0, mit Restrisiko:** Der Komponenten-Cache (ADR 0004) erspart ab dem zweiten Start das Kompilieren. Ein Prozess desselben Benutzers kann aber Code über den Cache-Ordner einschleusen (Quelle: ADR 0004, *Konsequenzen*; `docs/archive/prd/component-cache.md`).
 6. **Veraltete Archivtexte:** Die archivierte Tech Spec `wasm-geo-host` nennt noch `sqlx`-Migrationen und ältere WIT-Namen (Quelle: `docs/archive/design/wasm-geo-host.md:29`, `:53`, `:57-60`). Umgesetzt sind die `sqlite3`-CLI mit `migrations/20261125000000_init.sql` und WIT `wasmgeohost:media@0.4.0`.

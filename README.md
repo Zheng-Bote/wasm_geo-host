@@ -30,6 +30,7 @@
   - [5. Vector Similarity Search (`flagme-host similar`)](#5-vector-similarity-search-flagme-host-similar)
   - [6. Directory Watcher & Batch Ingest (`flagme-host watch`)](#6-directory-watcher-batch-ingest-flagme-host-watch)
   - [6b. Reprocess Ingested Photos (`flagme-host reprocess`)](#6b-reprocess-ingested-photos-flagme-host-reprocess)
+  - [6c. Plugin Cache (`kv` capability, `flagme-host kv clear`)](#6c-plugin-cache-kv-capability-flagme-host-kv-clear)
   - [7. Embedded Web Dashboard & REST/GeoJSON API (`flagme-host serve`)](#7-embedded-web-dashboard-restgeojson-api-flagme-host-serve)
     - [REST & GeoJSON Endpoints:](#rest-geojson-endpoints)
 - [Dual-Mode & Advanced Pipeline Execution Models](#dual-mode-advanced-pipeline-execution-models)
@@ -405,6 +406,22 @@ flagme-host reprocess --all --config config.yaml --dry-run
 ```
 
 The run takes as long as importing the photos again. A running `serve` shows changed metadata only after a restart; changed thumbnails appear on the next page load ([ADR 0013](docs/adr/0013-thumbnail-cache-revalidation.md)).
+
+### 6c. Plugin Cache (`kv` capability, `flagme-host kv clear`)
+
+Plugins with the `kv` grant (`reversegeo`, `duplicate`, `weather-enrich`) keep their cache in the table `kv_store` of `media.db` ([ADR 0017](docs/adr/0017-persistent-kv.md)). It survives restarts, so `weather-enrich` asks Open-Meteo only once per place and hour, and `duplicate` finds duplicates of photos imported in earlier runs.
+
+- **Per plugin:** a plugin sees only its own entries.
+- **Per version and settings:** entries belong to a *generation* (component version + plugin settings). After an update or a settings change the plugin starts with an empty cache, and its old entries are deleted at the next start, so `reprocess` never gets stale place names. A new release therefore also empties the duplicate index; `reprocess --all` rebuilds it.
+- **Limits:** keys up to 1 KiB, values up to 8 MiB.
+- **Clear it** without extra tools:
+
+```bash
+flagme-host kv clear --config config.yaml                          # all plugins
+flagme-host kv clear --plugin weather-enrich --config config.yaml  # one plugin
+```
+
+Deleting `media.db` removes the cache together with the library.
 
 ---
 
