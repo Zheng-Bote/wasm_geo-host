@@ -1,6 +1,6 @@
 ---
 feature: persistent-kv
-status: accepted
+status: archived
 archive-after:
 touches:
   - crates/host/src/**
@@ -12,13 +12,14 @@ touches:
   - docs/security_de.md
   - docs/arc42.md
   - CHANGELOG.md
+release: 0.9.0
 ---
 
 # PRD — Persistenter KV-Speicher in media.db (`persistent-kv`)
 
 ## Problem
 
-Der Speicher der Capability `kv` liegt nur im Arbeitsspeicher (Issue #99, arc42-Risiko 3). Nach jedem Neustart fragt `weather-enrich` das Open-Meteo-Archiv erneut ab, und `duplicate` vergisst seinen Index. Alle Plugins teilen sich einen Namensraum. Ein bloß dauerhafter Speicher würde außerdem veraltete Ortsnamen liefern, sobald sich Settings oder Ortsverzeichnis ändern ([ADR 0017](../adr/0017-persistent-kv.md), Befund 2).
+Der Speicher der Capability `kv` liegt nur im Arbeitsspeicher (Issue #99, arc42-Risiko 3). Nach jedem Neustart fragt `weather-enrich` das Open-Meteo-Archiv erneut ab, und `duplicate` vergisst seinen Index. Alle Plugins teilen sich einen Namensraum. Ein bloß dauerhafter Speicher würde außerdem veraltete Ortsnamen liefern, sobald sich Settings oder Ortsverzeichnis ändern ([ADR 0017](../../adr/0017-persistent-kv.md), Befund 2).
 
 ## Ziel
 

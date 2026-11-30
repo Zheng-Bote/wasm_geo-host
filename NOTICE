@@ -36,5 +36,5 @@ Third-Party Components & Attributions:
 - rten inference engine (https://github.com/robertknight/rten) (MIT / Apache-2.0)
 - OpenStreetMap / Nominatim (ODbL / Attribution)
 - Wasmtime & Bytecode Alliance Component Model tooling (Apache-2.0 WITH LLVM-exception / MIT)
-- SQLite (Public Domain)
+- SQLite (Public Domain), built into flagme-host through rusqlite / libsqlite3-sys (MIT) since 0.9.0 (ADR 0016)
 - Rust ecosystem libraries (MIT / Apache-2.0)

@@ -1,6 +1,6 @@
 ---
 feature: persistent-kv
-status: accepted
+status: archived
 archive-after:
 touches:
   - crates/host/src/**
@@ -12,11 +12,12 @@ touches:
   - docs/security_de.md
   - docs/arc42.md
   - CHANGELOG.md
+release: 0.9.0
 ---
 
 # Tech Spec — Persistenter KV-Speicher in media.db (`persistent-kv`)
 
-Setzt das PRD `docs/prd/persistent-kv.md` um. Die Verfassung hat Vorrang; diese Tech Spec darf sie präzisieren, nie lockern. Grundlage ist [ADR 0017](../adr/0017-persistent-kv.md), aufbauend auf [ADR 0016](../adr/0016-storage-rusqlite.md).
+Setzt das PRD `docs/prd/persistent-kv.md` um. Die Verfassung hat Vorrang; diese Tech Spec darf sie präzisieren, nie lockern. Grundlage ist [ADR 0017](../../adr/0017-persistent-kv.md), aufbauend auf [ADR 0016](../../adr/0016-storage-rusqlite.md).
 
 ## Architektur
 

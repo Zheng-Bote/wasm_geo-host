@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-30
+
 ### Breaking
 - **Rust API of `flagme-host`** (library users): `CapabilityManager::new` takes `Option<KvScope>` instead of `Arc<RwLock<HashMap<String, String>>>` ([ADR 0017](docs/adr/0017-persistent-kv.md)). Pass `Some(KvScope::new(KvStore::new(<database_path>), <plugin>, <generation>))` for a store on an initialised database, or `None` for none (`kv` calls then fail with `kv: no store configured`). The WIT interface and the plugins are unchanged.
+- **`Storage::init_schema` returns `Err`** (Rust API) if the database cannot be created or opened; every `flagme-host` command then exits with an error naming `database_path`. Before, it only logged a warning and later saves failed. Read errors of `get_embedding`, `document_id_for_sha256` and `load_existing_from_disk` are logged as warnings instead of being ignored, and a read on a missing database no longer creates the file.
 
 ### Added
 - **Persistent plugin cache** (#99, [ADR 0017](docs/adr/0017-persistent-kv.md)): the `kv` capability stores its entries in the new table `kv_store` of `media.db` instead of process memory. They survive restarts: `weather-enrich` asks Open-Meteo only once per place and hour, and `duplicate` finds duplicates of photos imported in earlier runs. The host keeps the entries per plugin (no plugin can read another's keys) and per generation, a fingerprint of the component version and the plugin settings: after an update or a settings change a plugin starts with an empty cache and its old entries are deleted at the next start, so `reprocess` never gets stale place names. Keys are limited to 1 KiB, values to 8 MiB. Existing databases get the table at the next start. The store never creates a database; it works after `Storage::init_schema`, which every command runs.
@@ -16,7 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **SQLite in the host process** (#98, [ADR 0016](docs/adr/0016-storage-rusqlite.md)): `Storage` reads and writes `media.db` through `rusqlite` with a bundled SQLite (FTS5 included) instead of starting the `sqlite3` command-line tool for every query. The `sqlite3` program is no longer a runtime requirement; building needs a C compiler (`build-essential` on Linux, Xcode Command Line Tools on macOS). All values are bound parameters (no SQL built from text with file names, EXIF, OCR text or search terms); embeddings are stored and read as BLOBs. Schema and file format are unchanged: an existing `media.db` keeps working without migration and stays readable with the `sqlite3` tool. As before, foreign keys stay off, every connection waits up to 10 s for a lock, and each save runs in one transaction (#91). A single database query is about 20 times faster; measured end to end, `flagme-host search` is about 5 times and `watch --once` over 20 photos about a third faster. The host binary grows by about 1.9 MB.
-- **`Storage::init_schema` returns `Err`** (Rust API) if the database cannot be created or opened; every `flagme-host` command then exits with an error naming `database_path`. Before, it only logged a warning and later saves failed. Read errors of `get_embedding`, `document_id_for_sha256` and `load_existing_from_disk` are logged as warnings instead of being ignored, and a read on a missing database no longer creates the file.
 - **Security notes** (#97): [`docs/security_de.md`](docs/security_de.md) describes the state of 0.8.0. Reprocessing is marked as fixed (`flagme-host reprocess --all`, ADR 0014) instead of telling users to delete `media.db`. The notes now say that `cache/working` holds **unredacted** working images (ADR 0011) that are not removed when photos are deleted; before, they called them redacted. Licence plate redaction and the `ocr-text` order check are listed under what the host secures.
 
 ### Fixed
@@ -202,7 +204,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Spec-Driven Development (SDD) governance artifacts: Verfassung ([constitution.md](constitution.md)), PRD, Tech Spec, and Execution Plan.
   - Comprehensive user, build, and plugin developer guides.
 
-[Unreleased]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Zheng-Bote/wasm_geo-host/compare/v0.5.0...v0.6.0

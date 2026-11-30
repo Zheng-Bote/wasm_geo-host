@@ -1,6 +1,6 @@
 # Sicherheitshinweise — WASM Geo Host
 
-Stand: 2026-11-30 (Release 0.8.0)
+Stand: 2026-11-30 (Release 0.9.0)
 
 ## Einordnung
 
