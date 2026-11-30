@@ -339,11 +339,10 @@ fn test_ac7_stream_uses_embedded_runtime() {
     let photo = common::write_file(&dir, "photo.jpg", &common::jpeg_with_exif("Canon", "R5", Some((48.137, 11.575))));
     let config = write_config(&dir, &common::components_dir());
 
-    // PATH with sqlite3 only (needed by the storage), so a `wasmtime` CLI cannot be found.
+    // An empty directory as PATH, so a `wasmtime` CLI cannot be found (the storage needs no
+    // program either, ADR 0016).
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    let sqlite = String::from_utf8(Command::new("which").arg("sqlite3").output().unwrap().stdout).unwrap();
-    std::os::unix::fs::symlink(sqlite.trim(), bin.join("sqlite3")).unwrap();
 
     let normalize = |out: Output| -> Value {
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));

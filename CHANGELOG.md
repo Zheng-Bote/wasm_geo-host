@@ -8,7 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **SQLite in the host process** (#98, [ADR 0016](docs/adr/0016-storage-rusqlite.md)): `Storage` reads and writes `media.db` through `rusqlite` with a bundled SQLite (FTS5 included) instead of starting the `sqlite3` command-line tool for every query. The `sqlite3` program is no longer a runtime requirement; building needs a C compiler (`build-essential` on Linux, Xcode Command Line Tools on macOS). All values are bound parameters (no SQL built from text with file names, EXIF, OCR text or search terms); embeddings are stored and read as BLOBs. Schema and file format are unchanged: an existing `media.db` keeps working without migration and stays readable with the `sqlite3` tool. As before, foreign keys stay off, every connection waits up to 10 s for a lock, and each save runs in one transaction (#91). A single database query is about 20 times faster; measured end to end, `flagme-host search` is about 5 times and `watch --once` over 20 photos about a third faster. The host binary grows by about 1.9 MB.
+- **`Storage::init_schema` returns `Err`** (Rust API) if the database cannot be created or opened; every `flagme-host` command then exits with an error naming `database_path`. Before, it only logged a warning and later saves failed. Read errors of `get_embedding`, `document_id_for_sha256` and `load_existing_from_disk` are logged as warnings instead of being ignored, and a read on a missing database no longer creates the file.
 - **Security notes** (#97): [`docs/security_de.md`](docs/security_de.md) describes the state of 0.8.0. Reprocessing is marked as fixed (`flagme-host reprocess --all`, ADR 0014) instead of telling users to delete `media.db`. The notes now say that `cache/working` holds **unredacted** working images (ADR 0011) that are not removed when photos are deleted; before, they called them redacted. Licence plate redaction and the `ocr-text` order check are listed under what the host secures.
+
+### Fixed
+- **Text values with tabs, line breaks or leading/trailing whitespace** (file names, paths, place names) come back unchanged when a photo is read from the relational tables; the `sqlite3` output was split at tabs and trimmed before.
 
 ## [0.8.0] - 2026-11-29
 

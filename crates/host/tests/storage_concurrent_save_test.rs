@@ -3,9 +3,8 @@
 mod common;
 
 use flagme_host::Storage;
-use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 use wasm_geo_models::{FileInfo, ThumbnailEntry, UnifiedDocument};
 
@@ -36,9 +35,7 @@ fn watch_once(dir: &Path, photos: &Path, workers: &str) -> Output {
 }
 
 fn sql(dir: &Path, query: &str) -> String {
-    let out = Command::new("sqlite3").arg(dir.join("media.db")).arg(query).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
+    common::sql(&dir.join("media.db"), query)
 }
 
 fn doc(id: &str) -> UnifiedDocument {
@@ -82,7 +79,7 @@ fn test_ac2_failed_save_stores_nothing() {
     let storage = Storage::new(dir.join("media.db").to_string_lossy().to_string());
     storage.init_schema().unwrap();
     // thumbnails are written after photos and documents_store: those rows must be rolled back.
-    sql(&dir, "CREATE TRIGGER fail_thumbs BEFORE INSERT ON thumbnails BEGIN SELECT RAISE(ABORT, 'forced'); END;");
+    common::sql_exec(&dir.join("media.db"), "CREATE TRIGGER fail_thumbs BEFORE INSERT ON thumbnails BEGIN SELECT RAISE(ABORT, 'forced'); END;");
 
     let err = storage.save_document(&doc("doc_fail")).unwrap_err().to_string();
     assert!(err.contains("forced"), "{}", err);
@@ -92,7 +89,7 @@ fn test_ac2_failed_save_stores_nothing() {
     assert!(storage.get_document("doc_fail").is_none());
     assert!(storage.document_ids().is_empty());
 
-    sql(&dir, "DROP TRIGGER fail_thumbs;");
+    common::sql_exec(&dir.join("media.db"), "DROP TRIGGER fail_thumbs;");
     storage.save_document(&doc("doc_ok")).unwrap();
     assert_eq!(sql(&dir, "SELECT count(*) FROM thumbnails WHERE photo_id = 'doc_ok';"), "1");
     assert!(storage.get_document("doc_ok").is_some());
@@ -105,7 +102,7 @@ fn test_ac3_watch_reports_failed_save() {
     let (dir, photos) = setup("csave_ac3");
     let storage = Storage::new(dir.join("media.db").to_string_lossy().to_string());
     storage.init_schema().unwrap();
-    sql(&dir, "CREATE TRIGGER fail_photos BEFORE INSERT ON photos BEGIN SELECT RAISE(ABORT, 'forced by test'); END;");
+    common::sql_exec(&dir.join("media.db"), "CREATE TRIGGER fail_photos BEFORE INSERT ON photos BEGIN SELECT RAISE(ABORT, 'forced by test'); END;");
     std::fs::write(photos.join("a.jpg"), common::plain_jpeg(20, 16)).unwrap();
 
     let out = watch_once(&dir, &photos, "2");
@@ -126,22 +123,17 @@ fn test_ac4_reads_wait_for_lock() {
     storage.init_schema().unwrap();
     storage.save_document(&doc("doc_a")).unwrap();
 
-    // Another process takes an exclusive lock and confirms it on stdout.
-    let mut locker = Command::new("sqlite3").arg(&db).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-    let mut stdin = locker.stdin.take().unwrap();
-    stdin.write_all(b"BEGIN EXCLUSIVE;\nSELECT 'locked';\n").unwrap();
-    stdin.flush().unwrap();
-    let mut line = String::new();
-    BufReader::new(locker.stdout.take().unwrap()).read_line(&mut line).unwrap();
-    assert_eq!(line.trim(), "locked");
-
-    let hold = Duration::from_millis(1500);
+    // Another connection takes an exclusive lock and holds it for 1.5 s.
+    let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+    let locker_db = db.clone();
     let release = std::thread::spawn(move || {
-        std::thread::sleep(hold);
-        stdin.write_all(b"COMMIT;\n").unwrap();
-        drop(stdin);
-        locker.wait().unwrap();
+        let conn = rusqlite::Connection::open(&locker_db).unwrap();
+        conn.execute_batch("BEGIN EXCLUSIVE;").unwrap();
+        locked_tx.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(1500));
+        conn.execute_batch("COMMIT;").unwrap();
     });
+    locked_rx.recv().unwrap();
     let start = Instant::now();
     let fresh = Storage::new(&db);
     let ids = fresh.document_ids();

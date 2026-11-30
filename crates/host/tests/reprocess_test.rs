@@ -128,9 +128,7 @@ fn reprocess(dir: &Path, args: &[&str]) -> Output {
 }
 
 fn sql(dir: &Path, query: &str) -> String {
-    let out = Command::new("sqlite3").arg(dir.join("media.db")).arg(query).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
+    common::sql(&dir.join("media.db"), query)
 }
 
 /// Everything stored for one photo, for "unchanged" comparisons.

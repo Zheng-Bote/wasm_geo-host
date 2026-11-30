@@ -1,3 +1,5 @@
+mod common;
+
 use flagme_host::Storage;
 use wasm_geo_models::{AiInfo, AiTag, FileInfo, LocationInfo, MetadataInfo, UnifiedDocument};
 
@@ -12,13 +14,7 @@ fn test_ac1_schema_creates_fts5_table() {
     storage.init_schema().expect("Schema init failed");
 
     // Verify virtual table exists in sqlite_master
-    let output = std::process::Command::new("sqlite3")
-        .arg(db_str)
-        .arg("SELECT name, sql FROM sqlite_master WHERE type='table' AND name='photos_fts';")
-        .output()
-        .expect("sqlite3 command failed");
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stdout = common::sql(&db_path, "SELECT name, sql FROM sqlite_master WHERE type='table' AND name='photos_fts';");
     assert!(stdout.contains("photos_fts"), "photos_fts table should exist");
     assert!(stdout.contains("fts5"), "photos_fts should be an FTS5 virtual table");
 

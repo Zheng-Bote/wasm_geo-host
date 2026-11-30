@@ -4,7 +4,6 @@ use flagme_host::storage::face_row_id;
 use flagme_host::Storage;
 use flagme_sdk::{BoundingBox, DetectedFace, FacesInfo, FileInfo, UnifiedDocument};
 use std::path::Path;
-use std::process::Command;
 
 fn face(id: &str, x: f32, person: Option<&str>) -> DetectedFace {
     DetectedFace {
@@ -39,11 +38,9 @@ fn storage(dir: &Path) -> (Storage, String) {
     (storage, db)
 }
 
-/// Runs a query with the sqlite3 CLI and returns the rows ('|'-separated columns).
+/// Runs a query with `rusqlite` and returns the rows ('|'-separated columns).
 fn query(db: &str, sql: &str) -> Vec<String> {
-    let out = Command::new("sqlite3").arg(db).arg(sql).output().expect("sqlite3 runs");
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect()
+    common::sql(Path::new(db), sql).lines().map(str::to_string).collect()
 }
 
 // faces-unique-storage AC-1: two photos with one face of the same detector id give two rows with the right photo_id

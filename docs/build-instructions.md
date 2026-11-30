@@ -4,6 +4,7 @@
 
 - **Rust toolchain**: 1.97+ (`rustup default stable`; required by `wasmtime` 51)
 - **WebAssembly target**: `rustup target add wasm32-wasip2`
+- **C compiler** (`cc`): `rusqlite` builds the bundled SQLite from source (feature `bundled`, [ADR 0016](adr/0016-storage-rusqlite.md)), and `ring` needs it for TLS. macOS: Xcode Command Line Tools; Debian/Ubuntu: `build-essential`. The `sqlite3` program is neither needed for building nor at run time.
 - **Wasm Tools** (optional for Component Model inspection/composition): `cargo install wasm-tools`
 
 ## Building the Workspace

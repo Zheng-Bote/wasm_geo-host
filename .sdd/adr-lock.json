@@ -15,6 +15,7 @@
     "docs/adr/0012-redacted-avif-thumbnails.md": "00e9e2ca33a0d13d944ebfa91b41946a2dde0f2455df3d6e872eabf3b0889b49",
     "docs/adr/0013-thumbnail-cache-revalidation.md": "acce9b814a02606d781264bc8054bc2be345adf5cb1b60db358bf7149c6c9a99",
     "docs/adr/0014-reprocess-full-pipeline.md": "43dad5e17fe349c312e8def8ad5487e8f711e5765779b6b06861165f9985e798",
-    "docs/adr/0015-redact-plates-from-ocr.md": "8fb9dead060f46cd647f2ec28d506b54ac77c7ec7ae7fff20acb8ff59d7cb6a5"
+    "docs/adr/0015-redact-plates-from-ocr.md": "8fb9dead060f46cd647f2ec28d506b54ac77c7ec7ae7fff20acb8ff59d7cb6a5",
+    "docs/adr/0016-storage-rusqlite.md": "afca8ccba916f74572a3b8d78e8ac59abba55df71ca3ccabce6e485d4e3a8a9e"
   }
 }
