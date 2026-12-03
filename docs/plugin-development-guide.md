@@ -1,5 +1,11 @@
 # Plugin Development Guide — WASM Geo Host
 
+## Runtime Execution & Capability Mediation
+
+![Wasmtime Sandbox Execution and Capability Sequence](img/sandbox-sequence.svg)
+
+*Per-stage execution lifecycle ([ADR 0003](adr/0003-wasm-component-execution.md)): for every plugin stage, `PluginRuntime` creates a fresh Wasmtime `Store` enforcing the plugin's memory limit (`ResourceLimiter`) and execution timeout (epoch interruption). Inside the guest component, all I/O calls (`fs_read`, `fs_write`, `fs_modified`, `http_get`, `kv_get`, `kv_set`, `secret_get`) cross back into `CapabilityGuard`, which either executes the request or returns `Err(capability-denied)` (and rejects path traversal containing `..`). Once the stage returns an updated `UnifiedDocument`, the store is dropped and `Pipeline` commits the final document in a single SQLite transaction ([ADR 0016](adr/0016-storage-rusqlite.md)).*
+
 ## Creating a New Plugin
 
 Every WASM Geo Host plugin is an isolated component depending exclusively on `flagme-sdk`.
@@ -76,6 +82,10 @@ plugins:
 ```
 
 Plugins access system resources **only** through `ctx.capabilities` (constitution *Security* 1–2): `fs_read`, `fs_write`, `fs_modified` (`filesystem`), `http_get` (`http`), `kv_get`/`kv_set` (`kv`), `secret_get`, `log`. Never use `std::fs`, `std::process` or external programs in a plugin; `crates/host/tests/capability_io_test.rs` checks this for every plugin under `plugins/*/src`. If a capability is denied, leave the affected field empty and log a warning ([ADR 0002](adr/0002-plugins-without-engine-no-output.md)).
+
+![WASM Geo Host Plugin Capability Security Matrix](img/capability-security-matrix.svg)
+
+*Default least-privilege capability grants in `config.yaml` across all 12 built-in plugins in pipeline order: only `reversegeo` and `weather-enrich` receive outbound `http`, only `reversegeo`, `duplicate`, and `weather-enrich` receive scoped persistent `kv` ([ADR 0017](adr/0017-persistent-kv.md)), `countryflag` runs with zero capabilities, no built-in plugin receives `secrets`, and `privacy-redact` serves as the fail-closed privacy gate before `thumbnail`.*
 
 `kv_get`/`kv_set` use the table `kv_store` in `media.db` ([ADR 0017](adr/0017-persistent-kv.md)):
 

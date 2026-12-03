@@ -2,6 +2,10 @@
 
 ## Architecture Overview
 
+![WASM Geo Host Single-Node Deployment](img/deployment.svg)
+
+*Single-node deployment topology: `flagme-host` runs as a self-contained Rust binary with embedded Wasmtime and bundled SQLite (`rusqlite`), loading the 12 `WIT 0.4` Wasm components and the external CLIP ONNX model from disk. On the local encrypted volume, `media.db` stores library metadata, FTS5 indexes, vector embeddings, and the plugin `kv_store`, `cache/thumbnails/` holds redacted AVIF previews, `cache/components/` (`0700`) caches compiled Wasm modules, and `cache/working/` holds sensitive **unredacted** working JPEGs that are never served over HTTP ([ADR 0011](adr/0011-working-image-pure-rust-decoders.md)). Outbound HTTPS (`Nominatim` and `Open-Meteo`) is performed exclusively in-process via `ureq` against the system CA store ([ADR 0007](adr/0007-http-client-rust.md)).*
+
 WASM Geo Host is deployed as a single, self-contained binary (`flagme-host`) accompanied by:
 - Configuration file (`config.yaml`)
 - Plugin components (`flagme_plugin_<name>.wasm`, see [Build Instructions](build-instructions.md)) in the directory named by `plugin_dir` in `config.yaml`
@@ -60,3 +64,9 @@ Runtime requirements on the host system: for plugins with the `http` grant, the 
    - The cache of `reversegeo`, `duplicate` and `weather-enrich` is the table `kv_store` in `media.db` ([ADR 0017](adr/0017-persistent-kv.md)); back it up and protect it with the library. It holds place names, weather data and file hashes, nothing that is not also in the documents.
    - Entries are separated per plugin and valid only for the current component version and plugin settings; at start the host deletes the entries of other versions or settings. Two processes with different settings on the same `media.db` delete each other's entries.
    - `flagme-host kv clear [--plugin <NAME>] --config config.yaml` empties it and prints the number of removed entries.
+
+## Database Schema Overview
+
+![SQLite media.db Core Database Schema](img/database-schema.svg)
+
+*Core persistence subsystem of `media.db` (5 of 16 tables defined in `crates/host/migrations/20261125000000_init.sql` and `20261130000000_kv_store.sql`; additional child tables store `metadata`, `locations`, `thumbnails`, `ai_tags`, `duplicates`, `timelines`, `privacy_redactions`, `weather`, `ocr_texts`, `ocr_regions`, and the `photos_fts` virtual table). `documents_store`, `faces`, and `photo_embeddings` reference `photos(id)` with `ON DELETE CASCADE`; at runtime `PRAGMA foreign_keys` stays `OFF` ([ADR 0016](adr/0016-storage-rusqlite.md)) and `Storage::replace_document` deletes and re-inserts all child rows explicitly within a single `BEGIN IMMEDIATE` transaction. `kv_store` ([ADR 0017](adr/0017-persistent-kv.md)) is intentionally decoupled from `photos` and keys cached plugin entries by `(plugin, key)` with automatic invalidation on `generation` changes.*
