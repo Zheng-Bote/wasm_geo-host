@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WASM Geo Host — Pipeline Data Flow &amp; Privacy Gate</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 728px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Data Flow · WASM Geo Host</p>
+    <h1>Media Pipeline &amp; Fail-Closed Privacy Gate</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 728 456" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="pipeline-data-flow-title pipeline-data-flow-desc">
+        <title id="pipeline-data-flow-title">Media Pipeline Data Flow and Privacy Gate</title>
+        <desc id="pipeline-data-flow-desc">Role-scoped data flow showing how an incoming photo passes through metadata extraction, working-image conversion, ML enrichment, fail-closed privacy redaction, AVIF thumbnails, and SQLite storage.</desc>
+        <defs>
+          <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+            <circle cx="11" cy="11" r="0.8" fill="rgba(45,49,66,0.10)"/>
+          </pattern>
+          <marker id="arr-muted" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#4f5d75"/></marker>
+          <marker id="arr-accent" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#bf4520"/></marker>
+          <marker id="arr-link" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <!-- Background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="url(#dots)" opacity="0.6"/>
+
+        <!-- Alternating lane tints (lane 0 and lane 2) -->
+        <rect x="0" y="36" width="728" height="80" fill="rgba(45,49,66,0.018)"/>
+        <rect x="0" y="196" width="728" height="80" fill="rgba(45,49,66,0.018)"/>
+
+        <!-- Lane dividers & label column separator -->
+        <line x1="0" y1="36" x2="728" y2="36" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <line x1="0" y1="116" x2="728" y2="116" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <line x1="0" y1="196" x2="728" y2="196" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <line x1="0" y1="276" x2="728" y2="276" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <line x1="0" y1="356" x2="728" y2="356" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <line x1="140" y1="36" x2="140" y2="356" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+
+        <!-- STEP HEADER CHIPS (step_cx = 196, 308, 420, 532, 644) -->
+        <!-- Step 01 -->
+        <rect x="180" y="6" width="32" height="16" rx="8" fill="rgba(45,49,66,0.12)"/>
+        <text x="196" y="17" fill="#2d3142" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">01</text>
+        <text x="196" y="31" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.10em">INGEST</text>
+
+        <!-- Step 02 -->
+        <rect x="292" y="6" width="32" height="16" rx="8" fill="rgba(45,49,66,0.12)"/>
+        <text x="308" y="17" fill="#2d3142" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">02</text>
+        <text x="308" y="31" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.10em">CONVERT</text>
+
+        <!-- Step 03 -->
+        <rect x="404" y="6" width="32" height="16" rx="8" fill="rgba(45,49,66,0.12)"/>
+        <text x="420" y="17" fill="#2d3142" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">03</text>
+        <text x="420" y="31" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.10em">ENRICH</text>
+
+        <!-- Step 04 (FOCAL) -->
+        <rect x="516" y="6" width="32" height="16" rx="8" fill="rgba(191,69,32,0.20)"/>
+        <text x="532" y="17" fill="#bf4520" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">04</text>
+        <text x="532" y="31" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.10em">REDACT</text>
+
+        <!-- Step 05 -->
+        <rect x="628" y="6" width="32" height="16" rx="8" fill="rgba(45,49,66,0.12)"/>
+        <text x="644" y="17" fill="#2d3142" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">05</text>
+        <text x="644" y="31" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.10em">PUBLISH</text>
+
+        <!-- LANE LABELS (x=70, lane_y_mid = 76, 156, 236, 316) -->
+        <text x="70" y="72" fill="#4f5d75" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">HOST</text>
+        <text x="70" y="84" fill="#4f5d75" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">SUPERVISOR</text>
+
+        <text x="70" y="152" fill="#4f5d75" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">INGEST &amp;</text>
+        <text x="70" y="164" fill="#4f5d75" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">ENRICH</text>
+
+        <text x="70" y="232" fill="#4f5d75" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">PRIVACY</text>
+        <text x="70" y="244" fill="#4f5d75" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">GATE</text>
+
+        <text x="70" y="312" fill="#4f5d75" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">STORAGE &amp;</text>
+        <text x="70" y="324" fill="#4f5d75" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">CONSUMERS</text>
+
+        <!-- ARROWS (drawn before nodes) -->
+        <!-- Governance trigger: (HST,0) -> (CNV,0) -->
+        <line x1="196" y1="108" x2="196" y2="124" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arr-muted)"/>
+        <!-- (CNV,0) -> (CNV,1) -->
+        <line x1="246" y1="156" x2="258" y2="156" stroke="#4f5d75" stroke-width="1" marker-end="url(#arr-muted)"/>
+        <!-- (CNV,1) -> (CNV,2) -->
+        <line x1="358" y1="156" x2="370" y2="156" stroke="#4f5d75" stroke-width="1" marker-end="url(#arr-muted)"/>
+        <!-- Focal cross-role handoff: (CNV,2) -> (PRV,3) -->
+        <path d="M 470,156 H 524 Q 532,156 532,164 V 204" fill="none" stroke="#bf4520" stroke-width="1.2" marker-end="url(#arr-accent)"/>
+        <rect x="478" y="136" width="60" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="508" y="145" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">BOXES+IMG</text>
+        <!-- (PRV,3) -> (PRV,4) -->
+        <line x1="582" y1="236" x2="594" y2="236" stroke="#4f5d75" stroke-width="1" marker-end="url(#arr-muted)"/>
+        <!-- Published output: (PRV,4) -> (OUT,4) -->
+        <line x1="644" y1="268" x2="644" y2="284" stroke="#2e5aa8" stroke-width="1" marker-end="url(#arr-link)"/>
+
+        <!-- NODES (100x64 at node_x = 146, 258, 370, 482, 594; node_y = 44, 124, 204, 284) -->
+        <!-- (HST, 0): Order & Grants (rust-red security/governance) -->
+        <rect x="146" y="44" width="100" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="146" y="44" width="100" height="64" rx="6" fill="rgba(184,84,80,0.06)" stroke="rgba(184,84,80,0.35)" stroke-width="1"/>
+        <rect x="150" y="48" width="22" height="10" rx="3" fill="rgba(184,84,80,0.18)"/>
+        <text x="161" y="56" fill="#b85450" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">HST</text>
+        <text x="196" y="70" fill="#b85450" font-size="10" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Order &amp; Grants</text>
+        <text x="196" y="82" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">verify order</text>
+        <text x="196" y="93" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">config.yaml</text>
+
+        <!-- (CNV, 0): Metadata -->
+        <rect x="146" y="124" width="100" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="146" y="124" width="100" height="64" rx="6" fill="#f5f5f5" stroke="rgba(45,49,66,0.25)" stroke-width="1"/>
+        <rect x="150" y="128" width="22" height="10" rx="3" fill="rgba(45,49,66,0.10)"/>
+        <text x="161" y="136" fill="#2d3142" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">CNV</text>
+        <text x="196" y="150" fill="#2d3142" font-size="10" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Metadata</text>
+        <text x="196" y="162" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">EXIF · GPS · XMP</text>
+        <text x="196" y="173" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">metadata.wasm</text>
+        <rect x="150" y="177" width="18" height="9" rx="3" fill="#9c6b50"/>
+        <text x="159" y="184" fill="#ffffff" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FL</text>
+        <rect x="224" y="177" width="18" height="9" rx="3" fill="#5e7a9b"/>
+        <text x="233" y="184" fill="#ffffff" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">DB</text>
+
+        <!-- (CNV, 1): Image Convert (rust-red: unredacted working copy) -->
+        <rect x="258" y="124" width="100" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="258" y="124" width="100" height="64" rx="6" fill="rgba(184,84,80,0.06)" stroke="rgba(184,84,80,0.35)" stroke-width="1"/>
+        <rect x="262" y="128" width="22" height="10" rx="3" fill="rgba(184,84,80,0.18)"/>
+        <text x="273" y="136" fill="#b85450" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">CNV</text>
+        <text x="308" y="150" fill="#b85450" font-size="10" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Image Convert</text>
+        <text x="308" y="162" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">upright JPEG</text>
+        <text x="308" y="173" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">cache/working</text>
+        <rect x="262" y="177" width="18" height="9" rx="3" fill="#9c6b50"/>
+        <text x="271" y="184" fill="#ffffff" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FL</text>
+        <rect x="336" y="177" width="18" height="9" rx="3" fill="#9c6b50"/>
+        <text x="345" y="184" fill="#ffffff" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FL</text>
+
+        <!-- (CNV, 2): Enrich & ML -->
+        <rect x="370" y="124" width="100" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="370" y="124" width="100" height="64" rx="6" fill="#f5f5f5" stroke="rgba(45,49,66,0.25)" stroke-width="1"/>
+        <rect x="374" y="128" width="22" height="10" rx="3" fill="rgba(45,49,66,0.10)"/>
+        <text x="385" y="136" fill="#2d3142" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">CNV</text>
+        <text x="420" y="150" fill="#2d3142" font-size="10" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Enrich &amp; ML</text>
+        <text x="420" y="162" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">geo·CLIP·OCR·YuNet</text>
+        <text x="420" y="173" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">8 Wasm stages</text>
+        <rect x="374" y="177" width="18" height="9" rx="3" fill="#9c6b50"/>
+        <text x="383" y="184" fill="#ffffff" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FL</text>
+        <rect x="448" y="177" width="18" height="9" rx="3" fill="#5e7a9b"/>
+        <text x="457" y="184" fill="#ffffff" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">DB</text>
+
+        <!-- (PRV, 3): Privacy Redact (FOCAL) -->
+        <rect x="482" y="204" width="100" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="482" y="204" width="100" height="64" rx="6" fill="rgba(191,69,32,0.07)" stroke="#bf4520" stroke-width="1.2"/>
+        <rect x="486" y="208" width="22" height="10" rx="3" fill="rgba(191,69,32,0.18)"/>
+        <text x="497" y="216" fill="#bf4520" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PRV</text>
+        <text x="532" y="230" fill="#2d3142" font-size="10" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Privacy Redact</text>
+        <text x="532" y="242" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">faces·plates·GPS</text>
+        <text x="532" y="253" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">fail-closed gate</text>
+        <rect x="486" y="257" width="18" height="9" rx="3" fill="#5e7a9b"/>
+        <text x="495" y="264" fill="#ffffff" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">DB</text>
+        <rect x="560" y="257" width="18" height="9" rx="3" fill="#9c6b50"/>
+        <text x="569" y="264" fill="#ffffff" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FL</text>
+
+        <!-- (PRV, 4): AVIF Thumbnails -->
+        <rect x="594" y="204" width="100" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="594" y="204" width="100" height="64" rx="6" fill="#f5f5f5" stroke="rgba(45,49,66,0.25)" stroke-width="1"/>
+        <rect x="598" y="208" width="22" height="10" rx="3" fill="rgba(45,49,66,0.10)"/>
+        <text x="609" y="216" fill="#2d3142" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PRV</text>
+        <text x="644" y="230" fill="#2d3142" font-size="10" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">AVIF Thumbs</text>
+        <text x="644" y="242" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">display_source</text>
+        <text x="644" y="253" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">cache/thumbnails</text>
+        <rect x="598" y="257" width="18" height="9" rx="3" fill="#9c6b50"/>
+        <text x="607" y="264" fill="#ffffff" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FL</text>
+        <rect x="672" y="257" width="18" height="9" rx="3" fill="#9c6b50"/>
+        <text x="681" y="264" fill="#ffffff" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FL</text>
+
+        <!-- (OUT, 4): SQLite & API -->
+        <rect x="594" y="284" width="100" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="594" y="284" width="100" height="64" rx="6" fill="#f5f5f5" stroke="rgba(45,49,66,0.25)" stroke-width="1"/>
+        <rect x="598" y="288" width="22" height="10" rx="3" fill="rgba(45,49,66,0.10)"/>
+        <text x="609" y="296" fill="#2d3142" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">OUT</text>
+        <text x="644" y="310" fill="#2d3142" font-size="10" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">SQLite &amp; API</text>
+        <text x="644" y="322" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">media.db · ETag</text>
+        <text x="644" y="333" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FTS5 · REST</text>
+        <rect x="598" y="337" width="18" height="9" rx="3" fill="#9c6b50"/>
+        <text x="607" y="344" fill="#ffffff" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FL</text>
+        <rect x="672" y="337" width="18" height="9" rx="3" fill="#6e6479"/>
+        <text x="681" y="344" fill="#ffffff" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">WB</text>
+
+        <!-- LEGEND (4-row strip starting at legend_y_top = 356) -->
+        <!-- Row 1: STEPS -->
+        <text x="20" y="375" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">STEPS</text>
+        <rect x="144" y="366" width="24" height="12" rx="6" fill="rgba(45,49,66,0.12)"/>
+        <text x="156" y="375" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">01</text>
+        <text x="174" y="375" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">Ingest</text>
+
+        <rect x="236" y="366" width="24" height="12" rx="6" fill="rgba(45,49,66,0.12)"/>
+        <text x="248" y="375" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">02</text>
+        <text x="266" y="375" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">Convert</text>
+
+        <rect x="336" y="366" width="24" height="12" rx="6" fill="rgba(45,49,66,0.12)"/>
+        <text x="348" y="375" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">03</text>
+        <text x="366" y="375" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">Enrich</text>
+
+        <rect x="432" y="366" width="24" height="12" rx="6" fill="rgba(191,69,32,0.20)"/>
+        <text x="444" y="375" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">04</text>
+        <text x="462" y="375" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">Redact (focal)</text>
+
+        <rect x="572" y="366" width="24" height="12" rx="6" fill="rgba(45,49,66,0.12)"/>
+        <text x="584" y="375" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">05</text>
+        <text x="602" y="375" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">Publish</text>
+
+        <!-- Row 2: DATA TYPE -->
+        <text x="20" y="396" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">DATA TYPE</text>
+        <rect x="144" y="388" width="18" height="10" rx="3" fill="#9c6b50"/>
+        <text x="153" y="396" fill="#ffffff" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FL</text>
+        <text x="168" y="396" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">Image file</text>
+
+        <rect x="256" y="388" width="18" height="10" rx="3" fill="#5e7a9b"/>
+        <text x="265" y="396" fill="#ffffff" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">DB</text>
+        <text x="280" y="396" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">Document</text>
+
+        <rect x="360" y="388" width="18" height="10" rx="3" fill="#6e6479"/>
+        <text x="369" y="396" fill="#ffffff" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">WB</text>
+        <text x="384" y="396" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">REST / UI</text>
+
+        <text x="468" y="396" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">left chip = input · right chip = output</text>
+
+        <!-- Row 3: CONCERN -->
+        <text x="20" y="417" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">CONCERN</text>
+        <rect x="144" y="409" width="14" height="10" rx="2" fill="rgba(184,84,80,0.06)" stroke="rgba(184,84,80,0.45)" stroke-width="1"/>
+        <text x="164" y="417" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">Security / unredacted cache</text>
+
+        <rect x="356" y="409" width="14" height="10" rx="2" fill="rgba(191,69,32,0.07)" stroke="#bf4520" stroke-width="1.2"/>
+        <text x="376" y="417" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">Fail-closed privacy gate (ADR 0012/0015/0018)</text>
+
+        <!-- Row 4: FLOW -->
+        <text x="20" y="438" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">FLOW</text>
+        <line x1="144" y1="435" x2="164" y2="435" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arr-muted)"/>
+        <text x="170" y="438" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">Order check</text>
+
+        <line x1="264" y1="435" x2="284" y2="435" stroke="#4f5d75" stroke-width="1" marker-end="url(#arr-muted)"/>
+        <text x="290" y="438" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">Pipeline step</text>
+
+        <line x1="396" y1="435" x2="416" y2="435" stroke="#bf4520" stroke-width="1.2" marker-end="url(#arr-accent)"/>
+        <text x="422" y="438" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">Redaction handoff</text>
+
+        <line x1="556" y1="435" x2="576" y2="435" stroke="#2e5aa8" stroke-width="1" marker-end="url(#arr-link)"/>
+        <text x="582" y="438" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">Published</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

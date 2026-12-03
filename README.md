@@ -46,6 +46,10 @@
 
 ## Architecture (C4 Model)
 
+![WASM Geo Host System Architecture](docs/img/architecture.svg)
+
+*System architecture of `flagme-host`: the Rust host process supervises all media ingestion (`CLI` / `watch`), runs each of the 12 plugins inside an isolated Wasmtime WASI 0.2 sandbox via the typed `WIT 0.4` contract (`wit/media-plugin.wit`), and mediates every filesystem, outbound HTTPS (`ureq`), and persistent KV request through the `Capability Guard` (zero ambient authority). Enriched `UnifiedDocument` payloads are persisted transactionally in `media.db` via bundled `rusqlite` (FTS5 + vector embeddings) and served locally by the optional Axum developer dashboard.*
+
 ```mermaid
 flowchart TD
     user["User / Browser / Ingest Client"]
@@ -99,6 +103,10 @@ flowchart TD
 ---
 
 ## Pipeline Execution Workflow
+
+![Media Pipeline Data Flow and Privacy Gate](docs/img/pipeline-data-flow.svg)
+
+*Role-scoped data flow across the 12-stage pipeline: the host first validates stage ordering and capability grants before running metadata extraction, upright working-image conversion (`image-convert` → unredacted `cache/working/`), and the 8 enrichment/ML stages (reverse geocoding, CLIP tagging, duplicate hashing, timeline, weather, PP-OCRv5, and 4-orientation YuNet face detection). `privacy-redact` acts as the fail-closed privacy gate for faces, licence plates, and GPS fuzzing; `thumbnail` reads exclusively via `display_source` to emit redacted AVIF previews before `Storage` commits the document to `media.db`.*
 
 Every media file is passed as a `UnifiedDocument` through the configured plugin pipeline:
 
