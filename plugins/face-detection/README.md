@@ -54,7 +54,7 @@ plugins:
 
 | Key | Type / values | Default | Effect |
 | :--- | :--- | :--- | :--- |
-| `min_confidence` | float 0.0–1.0 | `0.0` | Faces with a lower confidence are dropped. The detector itself keeps faces with a score of at least 0.6. |
+| `min_confidence` | float 0.0–1.0 | `0.0` | Faces with a lower confidence are dropped. The detector itself keeps faces with a score of at least 0.7 ([ADR 0018](../../docs/adr/0018-rotated-face-detection.md)). |
 | `model`, `tier`, `device` | any | — | **Not supported**: only the built-in YuNet detector exists. A warning is logged and the key is ignored. |
 
 All values are strings and follow the shared SDK rules (`flagme_sdk::settings`): numbers outside the range are clamped with a warning; invalid values and unknown keys produce a `warn` log entry `settings[<plugin>]: …` and the default applies.
@@ -63,17 +63,17 @@ All values are strings and follow the shared SDK rules (`flagme_sdk::settings`):
 
 | Parameter | Value |
 | :--- | :--- |
-| Input | image scaled to fit 640 × 640 (aspect ratio kept, zero padding), BGR, 0–255 |
-| Score | `sqrt(cls · obj)` per cell of the stride-8/16/32 outputs; candidates below 0.6 are dropped |
-| Duplicates | non-maximum suppression, IoU 0.3 |
-| Orientation | the EXIF orientation is **not** applied (same as `privacy-redact`, so boxes match the redacted pixels) |
+| Input | image scaled once to fit 640 × 640 (aspect ratio kept, zero padding), BGR, 0–255; inference runs on all four 90° rotations (0°, 90°, 180°, 270°) so sideways and upside-down faces are detected ([ADR 0018](../../docs/adr/0018-rotated-face-detection.md)) |
+| Score | `sqrt(cls · obj)` per cell of the stride-8/16/32 outputs; candidates below 0.7 are dropped |
+| Duplicates | candidates from all four rotations are mapped back to the unrotated image and merged by non-maximum suppression, IoU 0.3 |
+| Orientation | the EXIF orientation is **not** applied (same as `privacy-redact`, so boxes match the redacted pixels); sideways and upside-down faces in the image read are still found by the four rotated passes |
 
 ### 2.4 Performance (macOS, Apple Silicon, release build, Wasm SIMD)
 
-| Image | Decode | Detection |
-| :--- | --: | --: |
-| 1600 × 1257 (test image) | ≈ 18 ms | ≈ 95 ms |
-| 4032 × 2268 (9 MP photo) | ≈ 80 ms | ≈ 120 ms |
+| Image | Total (4 orientations in Wasm) |
+| :--- | --: |
+| 640 × 503 (format fixtures, e.g. `apollo11-rot90.heic`) | ≈ 365 ms |
+| 4000 × 3000 (12 MP photo) | ≈ 560 ms |
 
 Model loading takes ≈ 2.5 ms per call (a fresh instance per document). A 4000 × 3000 image runs within the default limits (256 MB, 10 s).
 
@@ -105,7 +105,7 @@ pub struct FacesInfo {
 pub struct DetectedFace {
     pub id: String,                          // "face-1", "face-2", … in reading order
     pub bbox: BoundingBox,                   // normalized 0.0..1.0
-    pub confidence: f32,                     // 0.6..1.0
+    pub confidence: f32,                     // 0.7..1.0
     pub landmarks: Option<FaceLandmarks>,    // eyes, nose, mouth corners (left = smaller x)
     pub embedding: Option<Vec<f32>>,         // always None (no person recognition)
     pub person_id: Option<String>,           // always None
@@ -154,7 +154,7 @@ SELECT id, name, representative_face_id FROM persons;
 
 ## 7. Limitations & Implementation Notes
 
-- **Small faces**: the model works on a 640 × 640 input. Very small faces in large group photos (a few dozen pixels in the original) can be missed; tiling or a larger input would be a later extension.
+- **Small, occluded or extreme-profile faces**: the model works on a 640 × 640 input across 0°, 90°, 180° and 270° rotations ([ADR 0018](../../docs/adr/0018-rotated-face-detection.md)). Very small faces in large group photos, heavily occluded faces, extreme profiles or awkward intermediate angles can still be missed.
 - **No person recognition**: no face embeddings, no `person_id` (separate future feature).
 - **Formats**: the plugin itself decodes JPEG and PNG only. With `image-convert` in the pipeline every format arrives as a JPEG working image; without it HEIC/AVIF give `None` with a warning. Boxes refer to the image read, i.e. the upright working image for rotated photos. A JPEG counts as complete only if an end-of-image marker follows its scan data; the decoder would otherwise fill a cut-off file with grey.
 - **EXIF orientation is not applied** (see §2.3).
