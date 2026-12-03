@@ -363,6 +363,7 @@ offen: keine weiteren Infrastrukturelemente belegt.
 | [0015](adr/0015-redact-plates-from-ocr.md) | `privacy-redact` schwärzt Kennzeichen aus den Textregionen von `ocr-text` (3–10 Buchstaben und Ziffern, je mindestens eins), ohne eigenes Modell; neues Feld `plate_redaction`, WIT `@0.4.0`; `display_source` nimmt das geschwärzte Bild bei Gesichtern **oder** Kennzeichen und keines, wenn eines davon scheitert. |
 | [0016](adr/0016-storage-rusqlite.md) | `Storage` nutzt SQLite im Host-Prozess über `rusqlite` (Feature `bundled`) statt der `sqlite3`-CLI; eine Verbindung je Operation, gebundene Parameter, Fremdschlüssel ausdrücklich aus, Busy-Timeout 10 s, Schema und Dateiformat unverändert; `init_schema` scheitert erkennbar. (Seit 0.9.0.) |
 | [0017](adr/0017-persistent-kv.md) | Die Capability `kv` speichert in der Tabelle `kv_store` von `media.db`; der Host trennt nach Plugin und nach Generation (SHA-256 aus Version der Komponente und Settings), löscht beim Start Einträge anderer Generationen, begrenzt Schlüssel auf 1 KiB und Werte auf 8 MiB; `flagme-host kv clear` leert den Speicher. (Seit 0.9.0.) |
+| [0018](adr/0018-rotated-face-detection.md) | `face-detection` führt YuNet nach einmaligem Skalieren in allen vier 90°-Drehungen (0°, 90°, 180°, 270°) aus, bildet alle Kandidaten zurück und führt sie per NMS (IoU 0,3, `SCORE_THRESHOLD = 0.7`) zusammen; WIT und Profile bleiben unverändert. |
 
 # Qualitätsanforderungen {#section-quality-scenarios}
 
@@ -456,6 +457,8 @@ Die Punkte 17–20 sind mit 0.7.0 hinzugekommen; ihre Einordnung am Ende hat der
 23. **Bestände vor 0.8.0** (Ziel 1, neu in 0.8.0): Dokumente früherer Läufe haben keine geschwärzten Kennzeichen und kein `plate_redaction`, bis sie mit `flagme-host reprocess --all` neu verarbeitet werden (Quelle: ADR 0015, *Konsequenzen*; ADR 0014).
 
 Die Punkte 21–23 sind mit 0.8.0 hinzugekommen; ihre Einordnung am Ende hat der Maintainer am 2026-11-29 bestätigt.
+
+24. **Gesichter außerhalb der Modellgrenzen von YuNet** (Ziel 1, neu dokumentiert mit ADR 0018): `face-detection` erkennt seit ADR 0018 auch seitlich (90°/270°) und auf dem Kopf (180°) liegende Gesichter. Sehr kleine, stark verdeckte, stark unscharfe oder reine Profilgesichter sowie ungünstige Zwischenwinkel, die YuNet in keiner der vier 90°-Drehungen mit Score ≥ 0,7 findet, bleiben ungeschwärzt (Quelle: ADR 0018, *Konsequenzen*; `docs/security_de.md`). Bestände aus Läufen vor ADR 0018 mit gedrehten Gesichtern benötigen `flagme-host reprocess --all` (ADR 0014).
 
 # Glossar {#section-glossary}
 

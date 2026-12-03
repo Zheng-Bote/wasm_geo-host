@@ -18,8 +18,10 @@ pub static MODEL: &[u8] = include_bytes!("../models/face_detection_yunet_2023mar
 pub const MODEL_NAME: &str = "yunet-2023mar";
 /// Side length of the square model input.
 pub const INPUT_SIZE: usize = 640;
-/// Candidates below this score are dropped before non-maximum suppression.
-pub const SCORE_THRESHOLD: f32 = 0.6;
+/// Candidates below this score are dropped before non-maximum suppression (ADR 0018: 0.7 instead
+/// of 0.6 to avoid 4×-pass background false hits at 0.60–0.64 while still sitting below every
+/// shipped profile's `min_confidence` of 0.80–0.85).
+pub const SCORE_THRESHOLD: f32 = 0.7;
 /// A candidate overlapping a kept face by this IoU or more is dropped.
 pub const NMS_IOU: f32 = 0.3;
 /// Feature-map strides of the model outputs.
@@ -43,6 +45,39 @@ struct Candidate {
     h: f32,
     score: f32,
     points: [(f32, f32); 5],
+}
+
+/// Rotation applied to the resized image before running YuNet (ADR 0018).
+#[derive(Debug, Clone, Copy)]
+enum Rotation {
+    R0,
+    R90,
+    R180,
+    R270,
+}
+
+impl Rotation {
+    const ALL: [Self; 4] = [Self::R0, Self::R90, Self::R180, Self::R270];
+
+    /// Maps a point in rotated model-input pixels back into unrotated model-input pixels.
+    fn unmap_point(self, rx: f32, ry: f32, new_w: f32, new_h: f32) -> (f32, f32) {
+        match self {
+            Self::R0 => (rx, ry),
+            Self::R90 => (ry, new_h - rx),
+            Self::R180 => (new_w - rx, new_h - ry),
+            Self::R270 => (new_w - ry, rx),
+        }
+    }
+
+    /// Maps a bounding box `(rx, ry, rw, rh)` in rotated model-input pixels back into unrotated
+    /// model-input pixels.
+    fn unmap_box(self, rx: f32, ry: f32, rw: f32, rh: f32, new_w: f32, new_h: f32) -> (f32, f32, f32, f32) {
+        let (ax, ay) = self.unmap_point(rx, ry, new_w, new_h);
+        let (bx, by) = self.unmap_point(rx + rw, ry + rh, new_w, new_h);
+        let x0 = ax.min(bx);
+        let y0 = ay.min(by);
+        (x0, y0, (ax.max(bx) - x0).max(0.0), (ay.max(by) - y0).max(0.0))
+    }
 }
 
 /// YuNet face detector.
@@ -87,30 +122,33 @@ impl YuNetDetector {
         Ok(decoded.to_rgb8())
     }
 
-    /// Detects faces in an RGB image; boxes and points are normalised to 0..1.
-    pub fn detect_rgb(&self, img: &RgbImage) -> Result<Vec<DetectedFace>, String> {
-        let (width, height) = (img.width(), img.height());
-        if width == 0 || height == 0 {
-            return Err("empty image".to_string());
-        }
-        let scale = INPUT_SIZE as f32 / width.max(height) as f32;
-        let new_w = ((width as f32 * scale).round() as u32).clamp(1, INPUT_SIZE as u32);
-        let new_h = ((height as f32 * scale).round() as u32).clamp(1, INPUT_SIZE as u32);
-        let resized = image::imageops::resize(img, new_w, new_h, image::imageops::FilterType::Triangle);
-
-        // BGR, 0..255, image in the top-left corner, zero padding.
+    /// Runs YuNet on `resized` in one orientation and appends all candidates mapped back to
+    /// unrotated model-input pixels.
+    fn run_orientation(
+        &self,
+        resized: &RgbImage,
+        rot: Rotation,
+        ids: &[NodeId],
+        candidates: &mut Vec<Candidate>,
+    ) -> Result<(), String> {
+        let (new_w, new_h) = (resized.width(), resized.height());
+        // BGR, 0..255, rotated image in the top-left corner, zero padding.
         let mut input = NdTensor::<f32, 4>::zeros([1, 3, INPUT_SIZE, INPUT_SIZE]);
         for (x, y, p) in resized.enumerate_pixels() {
-            let (x, y) = (x as usize, y as usize);
-            input[[0, 0, y, x]] = p[2] as f32;
-            input[[0, 1, y, x]] = p[1] as f32;
-            input[[0, 2, y, x]] = p[0] as f32;
+            let (dx, dy) = match rot {
+                Rotation::R0 => (x as usize, y as usize),
+                Rotation::R90 => ((new_h - 1 - y) as usize, x as usize),
+                Rotation::R180 => ((new_w - 1 - x) as usize, (new_h - 1 - y) as usize),
+                Rotation::R270 => (y as usize, (new_w - 1 - x) as usize),
+            };
+            input[[0, 0, dy, dx]] = p[2] as f32;
+            input[[0, 1, dy, dx]] = p[1] as f32;
+            input[[0, 2, dy, dx]] = p[0] as f32;
         }
 
-        let ids: Vec<NodeId> = self.outputs.iter().flat_map(|o| [o.cls, o.obj, o.bbox, o.kps]).collect();
         let values = self
             .model
-            .run(vec![(self.input, Value::from(input).into())], &ids, None)
+            .run(vec![(self.input, Value::from(input).into())], ids, None)
             .map_err(|e| format!("YuNet inference failed: {}", e))?;
         let mut tensors = Vec::with_capacity(values.len());
         for v in values {
@@ -118,7 +156,7 @@ impl YuNetDetector {
             tensors.push(t.to_vec());
         }
 
-        let mut candidates = Vec::new();
+        let (rw, rh) = (new_w as f32, new_h as f32);
         for (k, out) in self.outputs.iter().enumerate() {
             let (cls, obj, bbox, kps) = (&tensors[4 * k], &tensors[4 * k + 1], &tensors[4 * k + 2], &tensors[4 * k + 3]);
             let cols = INPUT_SIZE / out.stride;
@@ -137,12 +175,35 @@ impl YuNetDetector {
                 let cy = (row + bbox[4 * i + 1]) * s;
                 let w = bbox[4 * i + 2].exp() * s;
                 let h = bbox[4 * i + 3].exp() * s;
+                let (ux, uy, uw, uh) = rot.unmap_box(cx - w / 2.0, cy - h / 2.0, w, h, rw, rh);
                 let mut points = [(0.0, 0.0); 5];
                 for (j, p) in points.iter_mut().enumerate() {
-                    *p = ((col + kps[10 * i + 2 * j]) * s, (row + kps[10 * i + 2 * j + 1]) * s);
+                    let px = (col + kps[10 * i + 2 * j]) * s;
+                    let py = (row + kps[10 * i + 2 * j + 1]) * s;
+                    *p = rot.unmap_point(px, py, rw, rh);
                 }
-                candidates.push(Candidate { x: cx - w / 2.0, y: cy - h / 2.0, w, h, score, points });
+                candidates.push(Candidate { x: ux, y: uy, w: uw, h: uh, score, points });
             }
+        }
+        Ok(())
+    }
+
+    /// Detects faces in an RGB image across 0°, 90°, 180° and 270° rotations and merges them with
+    /// non-maximum suppression; boxes and points are normalised to 0..1.
+    pub fn detect_rgb(&self, img: &RgbImage) -> Result<Vec<DetectedFace>, String> {
+        let (width, height) = (img.width(), img.height());
+        if width == 0 || height == 0 {
+            return Err("empty image".to_string());
+        }
+        let scale = INPUT_SIZE as f32 / width.max(height) as f32;
+        let new_w = ((width as f32 * scale).round() as u32).clamp(1, INPUT_SIZE as u32);
+        let new_h = ((height as f32 * scale).round() as u32).clamp(1, INPUT_SIZE as u32);
+        let resized = image::imageops::resize(img, new_w, new_h, image::imageops::FilterType::Triangle);
+
+        let ids: Vec<NodeId> = self.outputs.iter().flat_map(|o| [o.cls, o.obj, o.bbox, o.kps]).collect();
+        let mut candidates = Vec::new();
+        for rot in Rotation::ALL {
+            self.run_orientation(&resized, rot, &ids, &mut candidates)?;
         }
 
         let kept = non_maximum_suppression(candidates);
