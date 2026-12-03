@@ -9,6 +9,23 @@ const REPROCESS_USAGE: &str =
 
 /// Usage of `kv` (ADR 0017).
 const KV_USAGE: &str = "kv clear [--plugin <NAME>] [--config <CONFIG>]";
+
+/// Full top-level usage text for `--help` / `-h` / `help` and error exits (issue #105).
+fn usage_text() -> String {
+    format!(
+        "Usage:\n\
+         \x20 flagme-host [process|stream] <FILE> [--config <CONFIG>]\n\
+         \x20 flagme-host search <QUERY> [--config <CONFIG>]\n\
+         \x20 flagme-host similar <PHOTO_ID> [--limit <N>] [--config <CONFIG>]\n\
+         \x20 flagme-host watch <DIR> [--target-dir <DIR>] [--config <CONFIG>] [--workers <N>] [--organize-by <PATTERN>] [--copy] [--once] [--settle-ms <MS>]\n\
+         \x20 flagme-host serve [--port <PORT>] [--bind <ADDR>] [--config <CONFIG>]\n\
+         \x20 flagme-host {}\n\
+         \x20 flagme-host {}\n\
+         \x20 flagme-host --help | -h | help\n\
+         \x20 flagme-host --version | -V\n",
+        REPROCESS_USAGE, KV_USAGE
+    )
+}
 use wasm_geo_models::{FileInfo, UnifiedDocument};
 use std::path::Path;
 use std::sync::Arc;
@@ -28,13 +45,30 @@ fn init_logging() {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    init_logging();
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 2 {
-        eprintln!("Usage: flagme-host [process|stream|search|similar] <FILE|QUERY|PHOTO_ID> [--config <CONFIG>] [--limit <N>]");
-        eprintln!("       flagme-host watch <DIR> [...] | serve [...] | {} | {}", REPROCESS_USAGE, KV_USAGE);
+        eprint!("{}", usage_text());
         std::process::exit(1);
     }
+
+    match args[1].as_str() {
+        "--help" | "-h" | "help" => {
+            print!("{}", usage_text());
+            return Ok(());
+        }
+        "--version" | "-V" => {
+            println!("flagme-host {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        arg if arg.starts_with('-') => {
+            eprintln!("flagme-host: unknown option '{}'", arg);
+            eprint!("{}", usage_text());
+            std::process::exit(2);
+        }
+        _ => {}
+    }
+
+    init_logging();
 
     if args[1] == "kv" {
         let usage_error = |msg: String| -> ! {
