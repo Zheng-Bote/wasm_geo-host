@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **CLI `--help`, `-h`, `help` and `--version` / `-V`** (#105): `flagme-host --help`, `-h` and `help` print the usage of all subcommands to stdout and exit with code `0`; `--version` and `-V` print `flagme-host <version>` and exit with code `0`. None of them reads `config.yaml`, creates `media.db` or `cache/`, or loads plugin components. An unknown leading option (starting with `-`) prints an error and the usage on stderr and exits with code `2` instead of being treated as a file name. `flagme-host <FILE>` keeps working unchanged.
+
 ## [0.9.0] - 2026-11-30
 
 ### Breaking
