@@ -32,7 +32,12 @@ impl PluginSettings for WeatherSettings {
         );
         Self {
             endpoint: r.url("endpoint", &[], &base.endpoint),
-            coordinate_precision: r.u32("coordinate_precision", &[], 0..=4, base.coordinate_precision),
+            coordinate_precision: r.u32(
+                "coordinate_precision",
+                &[],
+                0..=4,
+                base.coordinate_precision,
+            ),
         }
     }
 }
@@ -82,7 +87,9 @@ impl WeatherEnrichPlugin {
 
         let temps = hourly.get("temperature_2m")?.as_array()?;
         let codes = hourly.get("weather_code")?.as_array()?;
-        let idx = target_hour.min(temps.len().saturating_sub(1)).min(codes.len().saturating_sub(1));
+        let idx = target_hour
+            .min(temps.len().saturating_sub(1))
+            .min(codes.len().saturating_sub(1));
 
         let temp = temps.get(idx)?.as_f64()? as f32;
         let wmo_code = codes.get(idx)?.as_u64()? as u8;
@@ -130,13 +137,20 @@ impl Plugin for WeatherEnrichPlugin {
         env!("CARGO_PKG_VERSION")
     }
 
-    fn process(&self, mut doc: UnifiedDocument, ctx: &PluginContext) -> PluginResult<UnifiedDocument> {
+    fn process(
+        &self,
+        mut doc: UnifiedDocument,
+        ctx: &PluginContext,
+    ) -> PluginResult<UnifiedDocument> {
         let (lat, lon) = match &doc.location {
             Some(loc) if loc.latitude.is_some() && loc.longitude.is_some() => {
                 (loc.latitude.unwrap(), loc.longitude.unwrap())
             }
             _ => {
-                ctx.capabilities.log("info", "No GPS coordinates in document; skipping weather enrichment");
+                ctx.capabilities.log(
+                    "info",
+                    "No GPS coordinates in document; skipping weather enrichment",
+                );
                 return Ok(doc);
             }
         };
@@ -161,7 +175,8 @@ impl Plugin for WeatherEnrichPlugin {
 
         // 1. Check local KV cache
         if let Ok(Some(cached_json)) = ctx.capabilities.kv_get(&cache_key) {
-            ctx.capabilities.log("info", "Found cached historical weather data");
+            ctx.capabilities
+                .log("info", "Found cached historical weather data");
             if let Ok(weather) = serde_json::from_str::<WeatherInfo>(&cached_json) {
                 doc.weather = Some(weather);
                 return Ok(doc);
@@ -171,7 +186,12 @@ impl Plugin for WeatherEnrichPlugin {
         // 2. Outbound HTTP query to Open-Meteo Historical Weather API
         ctx.capabilities.log(
             "info",
-            &format!("Querying historical weather for coordinates ({:.p$}, {:.p$})", lat, lon, p = p),
+            &format!(
+                "Querying historical weather for coordinates ({:.p$}, {:.p$})",
+                lat,
+                lon,
+                p = p
+            ),
         );
 
         let url = format!(
@@ -197,7 +217,10 @@ impl Plugin for WeatherEnrichPlugin {
             Err(e) => {
                 ctx.capabilities.log(
                     "warn",
-                    &format!("weather-enrich: no measured weather for '{}': {}", doc.file.path, e),
+                    &format!(
+                        "weather-enrich: no measured weather for '{}': {}",
+                        doc.file.path, e
+                    ),
                 );
                 return Ok(doc);
             }

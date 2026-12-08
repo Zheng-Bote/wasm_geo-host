@@ -72,7 +72,11 @@ struct Recording {
 
 impl Recording {
     fn new() -> Self {
-        Self { inner: manager(), warnings: Mutex::default(), kv_writes: Mutex::default() }
+        Self {
+            inner: manager(),
+            warnings: Mutex::default(),
+            kv_writes: Mutex::default(),
+        }
     }
 }
 
@@ -103,7 +107,10 @@ impl HostCapabilities for Recording {
 fn ctx(caps: &Arc<Recording>, settings: &[(&str, &str)]) -> PluginContext {
     PluginContext::with_settings(
         caps.clone(),
-        settings.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+        settings
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
     )
 }
 
@@ -118,7 +125,11 @@ fn located(lat: f64, lon: f64) -> UnifiedDocument {
             sha256: None,
         },
     );
-    doc.location = Some(LocationInfo { latitude: Some(lat), longitude: Some(lon), ..Default::default() });
+    doc.location = Some(LocationInfo {
+        latitude: Some(lat),
+        longitude: Some(lon),
+        ..Default::default()
+    });
     doc.timeline = Some(TimelineInfo {
         taken_at: Some(Utc.with_ymd_and_hms(2025, 7, 1, 12, 0, 0).unwrap()),
         imported_at: Utc::now(),
@@ -134,7 +145,11 @@ fn test_ac1_unreachable_server_is_an_error() {
     let url = unreachable_url();
     let err = manager().http_get(&url).unwrap_err();
     // Since ADR 0007 the cause comes from the in-process client (no `curl exit` any more).
-    assert!(matches!(&err, PluginError::Io(m) if m.starts_with(&format!("http_get {}: ", url)) && m.contains("Connection refused")), "{:?}", err);
+    assert!(
+        matches!(&err, PluginError::Io(m) if m.starts_with(&format!("http_get {}: ", url)) && m.contains("Connection refused")),
+        "{:?}",
+        err
+    );
     assert!(!err.to_string().contains("offline"), "{}", err);
 }
 
@@ -142,13 +157,27 @@ fn test_ac1_unreachable_server_is_an_error() {
 #[test]
 fn test_ac2_http_status_and_empty_body() {
     let base = serve();
-    assert_eq!(manager().http_get(&format!("{}/ok", base)).unwrap(), "real body");
+    assert_eq!(
+        manager().http_get(&format!("{}/ok", base)).unwrap(),
+        "real body"
+    );
     for (path, status) in [("/missing", "404"), ("/broken", "500")] {
-        let err = manager().http_get(&format!("{}{}", base, path)).unwrap_err();
-        assert!(matches!(&err, PluginError::Io(m) if m.contains(status)), "{}: {:?}", path, err);
+        let err = manager()
+            .http_get(&format!("{}{}", base, path))
+            .unwrap_err();
+        assert!(
+            matches!(&err, PluginError::Io(m) if m.contains(status)),
+            "{}: {:?}",
+            path,
+            err
+        );
     }
     let err = manager().http_get(&format!("{}/empty", base)).unwrap_err();
-    assert!(matches!(&err, PluginError::Io(m) if m.contains("empty response")), "{:?}", err);
+    assert!(
+        matches!(&err, PluginError::Io(m) if m.contains("empty response")),
+        "{:?}",
+        err
+    );
 }
 
 // honest-http-get AC-3: when http_get fails, weather-enrich and reversegeo leave their fields empty, warn with the cause and cache nothing
@@ -158,28 +187,65 @@ fn test_ac3_plugins_on_http_failure() {
     let base = serve();
     for endpoint in [unreachable_url(), format!("{}/broken", base)] {
         let caps = Arc::new(Recording::new());
-        let out = WeatherEnrichPlugin::new().process(located(52.52, 13.40), &ctx(&caps, &[("endpoint", &endpoint)])).unwrap();
+        let out = WeatherEnrichPlugin::new()
+            .process(
+                located(52.52, 13.40),
+                &ctx(&caps, &[("endpoint", &endpoint)]),
+            )
+            .unwrap();
         assert!(out.weather.is_none());
         let warnings = caps.warnings.lock().unwrap().clone();
-        let cause = |w: &String| w.contains(&format!("http_get {}", endpoint)) && (w.contains("Connection refused") || w.contains("HTTP status 500"));
-        assert!(warnings.iter().any(|w| w.contains("no measured weather") && cause(w)), "{:?}", warnings);
-        assert!(caps.kv_writes.lock().unwrap().is_empty(), "weather cached after a failed request");
+        let cause = |w: &String| {
+            w.contains(&format!("http_get {}", endpoint))
+                && (w.contains("Connection refused") || w.contains("HTTP status 500"))
+        };
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("no measured weather") && cause(w)),
+            "{:?}",
+            warnings
+        );
+        assert!(
+            caps.kv_writes.lock().unwrap().is_empty(),
+            "weather cached after a failed request"
+        );
 
         // (0, 0) lies outside the offline data, so reversegeo asks the online geocoder.
         let caps = Arc::new(Recording::new());
-        let out = ReverseGeoPlugin::new().process(located(0.0, 0.0), &ctx(&caps, &[("nominatim_url", &endpoint)])).unwrap();
+        let out = ReverseGeoPlugin::new()
+            .process(
+                located(0.0, 0.0),
+                &ctx(&caps, &[("nominatim_url", &endpoint)]),
+            )
+            .unwrap();
         let loc = out.location.unwrap();
         assert_eq!((loc.latitude, loc.longitude), (Some(0.0), Some(0.0)));
-        assert!(loc.country.is_none() && loc.country_code.is_none() && loc.city.is_none(), "{:?}", loc);
+        assert!(
+            loc.country.is_none() && loc.country_code.is_none() && loc.city.is_none(),
+            "{:?}",
+            loc
+        );
         let warnings = caps.warnings.lock().unwrap().clone();
-        assert!(warnings.iter().any(|w| w.contains("reversegeo: no location names") && cause(w)), "{:?}", warnings);
-        assert!(caps.kv_writes.lock().unwrap().is_empty(), "location cached after a failed request");
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("reversegeo: no location names") && cause(w)),
+            "{:?}",
+            warnings
+        );
+        assert!(
+            caps.kv_writes.lock().unwrap().is_empty(),
+            "location cached after a failed request"
+        );
     }
 }
 
 /// Body of a function in a source file, from its `fn` line to the closing brace at the same indent.
 fn function_body(source: &str, signature: &str) -> String {
-    let start = source.find(signature).unwrap_or_else(|| panic!("{} not found", signature));
+    let start = source
+        .find(signature)
+        .unwrap_or_else(|| panic!("{} not found", signature));
     let indent = source[..start].rsplit('\n').next().unwrap().len();
     let closing = format!("\n{}}}", " ".repeat(indent));
     let end = source[start..].find(&closing).unwrap() + start;
@@ -192,13 +258,25 @@ fn test_ac4_no_fabricated_responses_in_source() {
     let root = common::repo_root();
     let caps = std::fs::read_to_string(root.join("crates/host/src/capabilities.rs")).unwrap();
     let body = function_body(&caps, "fn http_get(");
-    let returns: Vec<&str> = body.lines().filter(|l| l.contains("Ok(")).map(str::trim).collect();
-    assert_eq!(returns, vec!["Ok(body)"], "http_get may only return the received body");
+    let returns: Vec<&str> = body
+        .lines()
+        .filter(|l| l.contains("Ok("))
+        .map(str::trim)
+        .collect();
+    assert_eq!(
+        returns,
+        vec!["Ok(body)"],
+        "http_get may only return the received body"
+    );
     assert!(!body.contains("offline"), "{}", body);
 
     let geo = std::fs::read_to_string(root.join("plugins/reversegeo/src/lib.rs")).unwrap();
     for placeholder in ["Unknown Country", "\"XX\"", "\"Global\""] {
-        assert!(!geo.contains(placeholder), "reversegeo still contains {}", placeholder);
+        assert!(
+            !geo.contains(placeholder),
+            "reversegeo still contains {}",
+            placeholder
+        );
     }
 }
 
@@ -207,18 +285,36 @@ fn test_ac4_no_fabricated_responses_in_source() {
 fn test_ac5_reversegeo_unresolved_coordinates() {
     let base = serve();
     let cases = [
-        (vec![("online_lookup", "off".to_string())], "online_lookup is off"),
-        (vec![("nominatim_url", format!("{}/garbage", base))], "unreadable geocoder response"),
+        (
+            vec![("online_lookup", "off".to_string())],
+            "online_lookup is off",
+        ),
+        (
+            vec![("nominatim_url", format!("{}/garbage", base))],
+            "unreadable geocoder response",
+        ),
     ];
     for (settings, cause) in cases {
         let settings: Vec<(&str, &str)> = settings.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let caps = Arc::new(Recording::new());
-        let out = ReverseGeoPlugin::new().process(located(0.0, 0.0), &ctx(&caps, &settings)).unwrap();
+        let out = ReverseGeoPlugin::new()
+            .process(located(0.0, 0.0), &ctx(&caps, &settings))
+            .unwrap();
         let loc = out.location.unwrap();
         assert_eq!((loc.latitude, loc.longitude), (Some(0.0), Some(0.0)));
-        assert!(loc.country.is_none() && loc.region.is_none() && loc.local_language.is_none(), "{:?}", loc);
+        assert!(
+            loc.country.is_none() && loc.region.is_none() && loc.local_language.is_none(),
+            "{:?}",
+            loc
+        );
         let warnings = caps.warnings.lock().unwrap().clone();
-        assert!(warnings.iter().any(|w| w.contains("reversegeo: no location names") && w.contains(cause)), "{:?}", warnings);
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("reversegeo: no location names") && w.contains(cause)),
+            "{:?}",
+            warnings
+        );
         assert!(caps.kv_writes.lock().unwrap().is_empty());
     }
 }

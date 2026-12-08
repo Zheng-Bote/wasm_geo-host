@@ -62,7 +62,6 @@ pub struct ReverseGeoPlugin {
     settings: SettingsCache<ReverseGeoSettings>,
 }
 
-
 impl ReverseGeoPlugin {
     pub fn new() -> Self {
         Self::with_settings(ReverseGeoSettings::default())
@@ -225,7 +224,8 @@ impl Plugin for ReverseGeoPlugin {
             match self.offline_lookup(lat, lon, alt, settings.city_radius_km) {
                 Ok(found) => found,
                 Err(e) => {
-                    ctx.capabilities.log("warn", &format!("reversegeo: offline data unusable: {}", e));
+                    ctx.capabilities
+                        .log("warn", &format!("reversegeo: offline data unusable: {}", e));
                     None
                 }
             }
@@ -268,7 +268,13 @@ impl Plugin for ReverseGeoPlugin {
                 settings.nominatim_url, lat, lon, settings.accept_language
             );
             match ctx.capabilities.http_get(&url) {
-                Ok(body) => match self.parse_nominatim_response(&body, lat, lon, alt, &settings.accept_language) {
+                Ok(body) => match self.parse_nominatim_response(
+                    &body,
+                    lat,
+                    lon,
+                    alt,
+                    &settings.accept_language,
+                ) {
                     Some(geo) => geo,
                     None => {
                         unresolved("unreadable geocoder response".to_string());

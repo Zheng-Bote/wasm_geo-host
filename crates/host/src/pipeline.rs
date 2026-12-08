@@ -60,7 +60,11 @@ impl Pipeline {
                         error = %e,
                         "Pipeline stage error"
                     );
-                    return Err(anyhow::anyhow!("Pipeline stage '{}' failed: {}", plugin_name, e));
+                    return Err(anyhow::anyhow!(
+                        "Pipeline stage '{}' failed: {}",
+                        plugin_name,
+                        e
+                    ));
                 }
             }
         }

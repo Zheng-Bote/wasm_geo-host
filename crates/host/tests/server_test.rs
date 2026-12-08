@@ -68,7 +68,9 @@ fn test_embedded_web_ui_ac2_rest_media_endpoints() {
             path: thumb_path.to_str().unwrap().to_string(),
             cache_key: "etag-key-123".to_string(),
         });
-        storage.save_document(&doc).expect("Failed to save document");
+        storage
+            .save_document(&doc)
+            .expect("Failed to save document");
 
         let state = ServerState { storage };
         let app = build_router(state);
@@ -81,7 +83,9 @@ fn test_embedded_web_ui_ac2_rest_media_endpoints() {
         let res = app.clone().oneshot(req).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
 
-        let body_bytes = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        let body_bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
         let docs: Vec<UnifiedDocument> = serde_json::from_slice(&body_bytes).unwrap();
         assert_eq!(docs.len(), 1);
         assert_eq!(docs[0].id, "photo-web-1");
@@ -165,7 +169,9 @@ fn test_embedded_web_ui_ac3_geojson_map_markers() {
         let res = app.oneshot(req).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
 
-        let body_bytes = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        let body_bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
         let json_val: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap();
 
         assert_eq!(json_val["type"], "FeatureCollection");
@@ -176,7 +182,7 @@ fn test_embedded_web_ui_ac3_geojson_map_markers() {
         assert_eq!(feat["type"], "Feature");
         assert_eq!(feat["geometry"]["type"], "Point");
         assert_eq!(feat["geometry"]["coordinates"][0], 13.405); // lng
-        assert_eq!(feat["geometry"]["coordinates"][1], 52.52);  // lat
+        assert_eq!(feat["geometry"]["coordinates"][1], 52.52); // lat
         assert_eq!(feat["properties"]["city"], "Berlin");
         assert_eq!(feat["properties"]["flag"], "🇩🇪");
 
@@ -205,16 +211,17 @@ fn test_embedded_web_ui_ac4_embedded_dashboard_assets() {
             .unwrap();
         let res = app.oneshot(req).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        assert!(
-            res.headers()
-                .get("content-type")
-                .unwrap()
-                .to_str()
-                .unwrap()
-                .contains("text/html")
-        );
+        assert!(res
+            .headers()
+            .get("content-type")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("text/html"));
 
-        let body_bytes = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        let body_bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
         let html_str = String::from_utf8_lossy(&body_bytes);
         assert!(html_str.contains("flagme-host — Media Dashboard"));
         assert!(html_str.contains("id=\"map\""));

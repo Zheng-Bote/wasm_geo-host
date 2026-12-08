@@ -14,7 +14,11 @@ pub trait OcrEngine: Send + Sync {
 
     /// Like `recognize`, but reads at most `max_regions` text lines. Returns the number of lines
     /// found if it exceeded the limit. Engines without a limit use the default.
-    fn recognize_limited(&self, image: &[u8], max_regions: usize) -> Result<(OcrInfo, Option<usize>), String> {
+    fn recognize_limited(
+        &self,
+        image: &[u8],
+        max_regions: usize,
+    ) -> Result<(OcrInfo, Option<usize>), String> {
         let _ = max_regions;
         self.recognize(image).map(|info| (info, None))
     }
@@ -31,7 +35,10 @@ pub struct OcrSettings {
 
 impl Default for OcrSettings {
     fn default() -> Self {
-        Self { min_confidence: 0.5, max_regions: 200 }
+        Self {
+            min_confidence: 0.5,
+            max_regions: 200,
+        }
     }
 }
 
@@ -39,7 +46,11 @@ impl PluginSettings for OcrSettings {
     const PLUGIN: &'static str = "ocr-text";
 
     fn from_reader(base: &Self, r: &mut SettingsReader<'_>) -> Self {
-        r.not_supported("engine", &[], "only the built-in PaddleOCR engine is available, see ADR 0009");
+        r.not_supported(
+            "engine",
+            &[],
+            "only the built-in PaddleOCR engine is available, see ADR 0009",
+        );
         Self {
             min_confidence: r.f32("min_confidence", &[], 0.0..=1.0, base.min_confidence),
             max_regions: r.u32("max_regions", &[], 1..=1000, base.max_regions),
@@ -113,14 +124,24 @@ impl Plugin for OcrTextPlugin {
         env!("CARGO_PKG_VERSION")
     }
 
-    fn process(&self, mut doc: UnifiedDocument, ctx: &PluginContext) -> PluginResult<UnifiedDocument> {
+    fn process(
+        &self,
+        mut doc: UnifiedDocument,
+        ctx: &PluginContext,
+    ) -> PluginResult<UnifiedDocument> {
         let settings = self.settings.get_or_parse(ctx);
         let warn = |msg: String| ctx.capabilities.log("warn", &format!("ocr-text: {}", msg));
 
         let Some(engine) = self.engine.as_deref() else {
             match &self.unavailable {
-                Some(e) => warn(format!("built-in OCR engine unavailable: {}; '{}' not processed", e, doc.file.path)),
-                None => warn(format!("no OCR engine available (ADR 0002); '{}' not processed", doc.file.path)),
+                Some(e) => warn(format!(
+                    "built-in OCR engine unavailable: {}; '{}' not processed",
+                    e, doc.file.path
+                )),
+                None => warn(format!(
+                    "no OCR engine available (ADR 0002); '{}' not processed",
+                    doc.file.path
+                )),
             }
             return Ok(doc);
         };
@@ -147,7 +168,12 @@ impl Plugin for OcrTextPlugin {
                 }
                 doc.ocr = Some(filter_by_confidence(info, settings.min_confidence));
             }
-            Err(e) => warn(format!("engine '{}' failed on '{}': {}", engine.name(), source, e)),
+            Err(e) => warn(format!(
+                "engine '{}' failed on '{}': {}",
+                engine.name(),
+                source,
+                e
+            )),
         }
         Ok(doc)
     }

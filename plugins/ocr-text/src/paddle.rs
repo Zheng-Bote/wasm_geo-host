@@ -60,7 +60,10 @@ impl Rect {
 
 /// Reads the `character_dict` list of a PaddleOCR `inference.yml`.
 pub fn load_dictionary(config: &str) -> Result<Vec<String>, String> {
-    let section = config.split("character_dict:").nth(1).ok_or("no character_dict in the model configuration")?;
+    let section = config
+        .split("character_dict:")
+        .nth(1)
+        .ok_or("no character_dict in the model configuration")?;
     let mut dict = Vec::new();
     for line in section.lines().skip(1) {
         let trimmed = line.trim_start();
@@ -74,14 +77,20 @@ pub fn load_dictionary(config: &str) -> Result<Vec<String>, String> {
         let entry = if raw.len() >= 2 && raw.starts_with('\'') && raw.ends_with('\'') {
             raw[1..raw.len() - 1].replace("''", "'")
         } else if raw.len() >= 2 && raw.starts_with('"') && raw.ends_with('"') {
-            raw[1..raw.len() - 1].replace("\\\"", "\"").replace("\\\\", "\\")
+            raw[1..raw.len() - 1]
+                .replace("\\\"", "\"")
+                .replace("\\\\", "\\")
         } else {
             raw.to_string()
         };
         dict.push(entry);
     }
     if dict.len() != DICTIONARY_LEN {
-        return Err(format!("character dictionary has {} entries, expected {}", dict.len(), DICTIONARY_LEN));
+        return Err(format!(
+            "character dictionary has {} entries, expected {}",
+            dict.len(),
+            DICTIONARY_LEN
+        ));
     }
     Ok(dict)
 }
@@ -101,7 +110,10 @@ fn decode(image: &[u8]) -> Result<RgbImage, String> {
         return Err(format!("unsupported image format {:?}", format));
     }
     if format == ImageFormat::Jpeg && !jpeg_is_complete(image) {
-        return Err("cannot decode Jpeg image: truncated (no end-of-image marker after the scan data)".to_string());
+        return Err(
+            "cannot decode Jpeg image: truncated (no end-of-image marker after the scan data)"
+                .to_string(),
+        );
     }
     image::load_from_memory_with_format(image, format)
         .map(|i| i.to_rgb8())
@@ -118,8 +130,10 @@ pub struct PaddleOcrEngine {
 impl PaddleOcrEngine {
     /// Loads both embedded models and the dictionary.
     pub fn new() -> Result<Self, String> {
-        let det = Model::load_static_slice(DET_MODEL).map_err(|e| format!("cannot load detection model: {}", e))?;
-        let rec = Model::load_static_slice(REC_MODEL).map_err(|e| format!("cannot load recognition model: {}", e))?;
+        let det = Model::load_static_slice(DET_MODEL)
+            .map_err(|e| format!("cannot load detection model: {}", e))?;
+        let rec = Model::load_static_slice(REC_MODEL)
+            .map_err(|e| format!("cannot load recognition model: {}", e))?;
         let dict = load_dictionary(REC_CONFIG)?;
         Ok(Self { det, rec, dict })
     }
@@ -135,14 +149,17 @@ impl PaddleOcrEngine {
         for (x, y, p) in resized.enumerate_pixels() {
             let bgr = [p[2], p[1], p[0]];
             for c in 0..3 {
-                input[[0, c, y as usize, x as usize]] = (bgr[c] as f32 / 255.0 - DET_MEAN[c]) / DET_STD[c];
+                input[[0, c, y as usize, x as usize]] =
+                    (bgr[c] as f32 / 255.0 - DET_MEAN[c]) / DET_STD[c];
             }
         }
         let out = self
             .det
             .run_one(Value::from(input).into(), None)
             .map_err(|e| format!("text detection failed: {}", e))?;
-        let map: Tensor<f32> = out.try_into().map_err(|e| format!("unexpected detection output: {:?}", e))?;
+        let map: Tensor<f32> = out
+            .try_into()
+            .map_err(|e| format!("unexpected detection output: {:?}", e))?;
         let shape = map.shape().to_vec();
         if shape.len() != 4 {
             return Err(format!("unexpected detection output shape {:?}", shape));
@@ -212,12 +229,23 @@ impl PaddleOcrEngine {
     /// Reads one line; returns the text and its mean character probability.
     fn read(&self, img: &RgbImage, r: &Rect) -> Result<(String, f32), String> {
         let (x0, y0) = (r.x0.floor() as u32, r.y0.floor() as u32);
-        let cw = (r.x1.ceil() as u32).min(img.width()).saturating_sub(x0).max(1);
-        let ch = (r.y1.ceil() as u32).min(img.height()).saturating_sub(y0).max(1);
+        let cw = (r.x1.ceil() as u32)
+            .min(img.width())
+            .saturating_sub(x0)
+            .max(1);
+        let ch = (r.y1.ceil() as u32)
+            .min(img.height())
+            .saturating_sub(y0)
+            .max(1);
         let crop = image::imageops::crop_imm(img, x0, y0, cw, ch).to_image();
         let width = ((REC_HEIGHT as f32 * cw as f32 / ch as f32).ceil() as u32).max(1);
         let tensor_w = width.max(REC_MIN_WIDTH);
-        let resized = image::imageops::resize(&crop, width, REC_HEIGHT, image::imageops::FilterType::Triangle);
+        let resized = image::imageops::resize(
+            &crop,
+            width,
+            REC_HEIGHT,
+            image::imageops::FilterType::Triangle,
+        );
         let mut input = NdTensor::<f32, 4>::zeros([1, 3, REC_HEIGHT as usize, tensor_w as usize]);
         for (x, y, p) in resized.enumerate_pixels() {
             let bgr = [p[2], p[1], p[0]];
@@ -229,7 +257,9 @@ impl PaddleOcrEngine {
             .rec
             .run_one(Value::from(input).into(), None)
             .map_err(|e| format!("text recognition failed: {}", e))?;
-        let probs: Tensor<f32> = out.try_into().map_err(|e| format!("unexpected recognition output: {:?}", e))?;
+        let probs: Tensor<f32> = out
+            .try_into()
+            .map_err(|e| format!("unexpected recognition output: {:?}", e))?;
         let shape = probs.shape().to_vec();
         if shape.len() != 3 || shape[2] != self.dict.len() + 2 {
             return Err(format!("unexpected recognition output shape {:?}", shape));
@@ -242,26 +272,48 @@ impl PaddleOcrEngine {
             let (idx, p) = row
                 .iter()
                 .enumerate()
-                .fold((0usize, f32::MIN), |best, (i, &x)| if x > best.1 { (i, x) } else { best });
+                .fold(
+                    (0usize, f32::MIN),
+                    |best, (i, &x)| if x > best.1 { (i, x) } else { best },
+                );
             if idx != 0 && idx != last {
-                text.push_str(if idx <= self.dict.len() { &self.dict[idx - 1] } else { " " });
+                text.push_str(if idx <= self.dict.len() {
+                    &self.dict[idx - 1]
+                } else {
+                    " "
+                });
                 confidences.push(p);
             }
             last = idx;
         }
-        let confidence = if confidences.is_empty() { 0.0 } else { confidences.iter().sum::<f32>() / confidences.len() as f32 };
+        let confidence = if confidences.is_empty() {
+            0.0
+        } else {
+            confidences.iter().sum::<f32>() / confidences.len() as f32
+        };
         Ok((text.trim().to_string(), confidence.clamp(0.0, 1.0)))
     }
 }
 
 /// Merges boxes on the same line that are close to each other, then sorts in reading order.
 fn merge_lines(mut rects: Vec<Rect>) -> Vec<Rect> {
-    rects.sort_by(|a, b| (a.y0 + a.y1).total_cmp(&(b.y0 + b.y1)).then(a.x0.total_cmp(&b.x0)));
+    rects.sort_by(|a, b| {
+        (a.y0 + a.y1)
+            .total_cmp(&(b.y0 + b.y1))
+            .then(a.x0.total_cmp(&b.x0))
+    });
     let mut lines: Vec<Rect> = Vec::new();
     for r in rects {
         let target = lines.iter_mut().find(|l| {
-            let gap = if r.x0 > l.x1 { r.x0 - l.x1 } else if l.x0 > r.x1 { l.x0 - r.x1 } else { 0.0 };
-            l.v_overlap(&r) >= LINE_MIN_V_OVERLAP && gap <= LINE_MAX_GAP * l.height().max(r.height())
+            let gap = if r.x0 > l.x1 {
+                r.x0 - l.x1
+            } else if l.x0 > r.x1 {
+                l.x0 - r.x1
+            } else {
+                0.0
+            };
+            l.v_overlap(&r) >= LINE_MIN_V_OVERLAP
+                && gap <= LINE_MAX_GAP * l.height().max(r.height())
         });
         match target {
             Some(l) => {
@@ -299,10 +351,15 @@ impl OcrEngine for PaddleOcrEngine {
     }
 
     fn recognize(&self, image: &[u8]) -> Result<OcrInfo, String> {
-        self.recognize_limited(image, usize::MAX).map(|(info, _)| info)
+        self.recognize_limited(image, usize::MAX)
+            .map(|(info, _)| info)
     }
 
-    fn recognize_limited(&self, image: &[u8], max_regions: usize) -> Result<(OcrInfo, Option<usize>), String> {
+    fn recognize_limited(
+        &self,
+        image: &[u8],
+        max_regions: usize,
+    ) -> Result<(OcrInfo, Option<usize>), String> {
         let img = decode(image)?;
         let (w, h) = (img.width() as f32, img.height() as f32);
         if w == 0.0 || h == 0.0 {
@@ -312,9 +369,17 @@ impl OcrEngine for PaddleOcrEngine {
         let found = lines.len();
         let truncated = if found > max_regions {
             // Keep the most confident lines, then restore the reading order.
-            let mut ranked: Vec<(usize, f32)> = lines.iter().enumerate().map(|(i, l)| (i, l.score)).collect();
+            let mut ranked: Vec<(usize, f32)> = lines
+                .iter()
+                .enumerate()
+                .map(|(i, l)| (i, l.score))
+                .collect();
             ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-            let mut keep: Vec<usize> = ranked.into_iter().take(max_regions).map(|(i, _)| i).collect();
+            let mut keep: Vec<usize> = ranked
+                .into_iter()
+                .take(max_regions)
+                .map(|(i, _)| i)
+                .collect();
             keep.sort_unstable();
             lines = keep.into_iter().map(|i| lines[i]).collect();
             Some(found)
@@ -340,8 +405,19 @@ impl OcrEngine for PaddleOcrEngine {
                 },
             });
         }
-        let combined_text = regions.iter().map(|r| r.text.as_str()).collect::<Vec<_>>().join("\n");
-        Ok((OcrInfo { combined_text, regions, primary_language: None }, truncated))
+        let combined_text = regions
+            .iter()
+            .map(|r| r.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        Ok((
+            OcrInfo {
+                combined_text,
+                regions,
+                primary_language: None,
+            },
+            truncated,
+        ))
     }
 }
 

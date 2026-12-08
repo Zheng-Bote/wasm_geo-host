@@ -1,7 +1,5 @@
 use flagme_plugin_metadata::MetadataPlugin;
-use flagme_sdk::{
-    serde_json, FileInfo, NoopCapabilities, Plugin, PluginContext, UnifiedDocument,
-};
+use flagme_sdk::{serde_json, FileInfo, NoopCapabilities, Plugin, PluginContext, UnifiedDocument};
 use std::io::{self, Read};
 use std::path::Path;
 use std::sync::Arc;
@@ -14,8 +12,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let doc = if args.len() > 1 && !args[1].starts_with('{') {
         let path_str = &args[1];
         let p = Path::new(path_str);
-        let size = ctx.capabilities.fs_read(path_str).map(|b| b.len() as u64).unwrap_or(0);
-        let filename = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let size = ctx
+            .capabilities
+            .fs_read(path_str)
+            .map(|b| b.len() as u64)
+            .unwrap_or(0);
+        let filename = p
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
 
         UnifiedDocument::new(
             "cli-doc",

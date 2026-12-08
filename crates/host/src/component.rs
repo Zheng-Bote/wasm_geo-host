@@ -43,15 +43,29 @@ struct MemoryLimiter {
 }
 
 impl ResourceLimiter for MemoryLimiter {
-    fn memory_growing(&mut self, _current: usize, desired: usize, _maximum: Option<usize>) -> wasmtime::Result<bool> {
+    fn memory_growing(
+        &mut self,
+        _current: usize,
+        desired: usize,
+        _maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
         if desired > self.max_bytes {
             self.exceeded = true;
-            wasmtime::bail!("guest memory of {} bytes exceeds max_memory_bytes ({} bytes)", desired, self.max_bytes);
+            wasmtime::bail!(
+                "guest memory of {} bytes exceeds max_memory_bytes ({} bytes)",
+                desired,
+                self.max_bytes
+            );
         }
         Ok(true)
     }
 
-    fn table_growing(&mut self, _current: usize, _desired: usize, _maximum: Option<usize>) -> wasmtime::Result<bool> {
+    fn table_growing(
+        &mut self,
+        _current: usize,
+        _desired: usize,
+        _maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
         Ok(true)
     }
 }
@@ -68,7 +82,10 @@ pub struct HostState {
 
 impl WasiView for HostState {
     fn ctx(&mut self) -> WasiCtxView<'_> {
-        WasiCtxView { ctx: &mut self.wasi, table: &mut self.table }
+        WasiCtxView {
+            ctx: &mut self.wasi,
+            table: &mut self.table,
+        }
     }
 }
 
@@ -171,12 +188,20 @@ impl ComponentEngine {
                 }
             })?;
 
-        Ok(Self { engine, linker, stop, cache })
+        Ok(Self {
+            engine,
+            linker,
+            stop,
+            cache,
+        })
     }
 
     /// Cache hits and misses, or `None` if the cache is off.
     pub fn cache_stats(&self) -> Option<CacheStats> {
-        self.cache.as_ref().map(|c| CacheStats { hits: c.cache_hits(), misses: c.cache_misses() })
+        self.cache.as_ref().map(|c| CacheStats {
+            hits: c.cache_hits(),
+            misses: c.cache_misses(),
+        })
     }
 
     /// Compiles a component file and checks that it implements `media-plugin`.
@@ -184,7 +209,11 @@ impl ComponentEngine {
         let component = Component::from_file(&self.engine, path)
             .map_err(|e| anyhow::anyhow!("cannot load component '{}': {}", path.display(), e))?;
         let pre = self.linker.instantiate_pre(&component).map_err(|e| {
-            anyhow::anyhow!("component '{}' does not match the media-plugin world: {}", path.display(), e)
+            anyhow::anyhow!(
+                "component '{}' does not match the media-plugin world: {}",
+                path.display(),
+                e
+            )
         })?;
         MediaPluginPre::new(pre).map_err(|e| {
             anyhow::anyhow!(
@@ -196,7 +225,12 @@ impl ComponentEngine {
         })
     }
 
-    fn store(&self, caps: CapabilityManager, limits: &ResourceLimits, warned: Arc<Mutex<HashSet<String>>>) -> Store<HostState> {
+    fn store(
+        &self,
+        caps: CapabilityManager,
+        limits: &ResourceLimits,
+        warned: Arc<Mutex<HashSet<String>>>,
+    ) -> Store<HostState> {
         let wasi = WasiCtxBuilder::new()
             .inherit_stderr()
             .allow_tcp(false)
@@ -208,12 +242,18 @@ impl ComponentEngine {
             wasi,
             table: ResourceTable::new(),
             caps,
-            limiter: MemoryLimiter { max_bytes: memory, exceeded: false },
+            limiter: MemoryLimiter {
+                max_bytes: memory,
+                exceeded: false,
+            },
             warned,
         };
         let mut store = Store::new(&self.engine, state);
         store.limiter(|s| &mut s.limiter);
-        let ticks = limits.timeout_ms.div_ceil(EPOCH_TICK.as_millis() as u64).max(1);
+        let ticks = limits
+            .timeout_ms
+            .div_ceil(EPOCH_TICK.as_millis() as u64)
+            .max(1);
         store.set_epoch_deadline(ticks);
         store.epoch_deadline_trap();
         store
@@ -227,9 +267,15 @@ impl ComponentEngine {
     ) -> anyhow::Result<(String, String)> {
         let caps = CapabilityManager::new("<load>", Vec::new(), None);
         let mut store = self.store(caps, limits, Default::default());
-        let plugin = pre.instantiate(&mut store).map_err(|e| anyhow::anyhow!("{:#}", e))?;
-        let name = plugin.call_name(&mut store).map_err(|e| anyhow::anyhow!("{:#}", e))?;
-        let version = plugin.call_version(&mut store).map_err(|e| anyhow::anyhow!("{:#}", e))?;
+        let plugin = pre
+            .instantiate(&mut store)
+            .map_err(|e| anyhow::anyhow!("{:#}", e))?;
+        let name = plugin
+            .call_name(&mut store)
+            .map_err(|e| anyhow::anyhow!("{:#}", e))?;
+        let version = plugin
+            .call_version(&mut store)
+            .map_err(|e| anyhow::anyhow!("{:#}", e))?;
         Ok((name, version))
     }
 
@@ -247,11 +293,20 @@ impl ComponentEngine {
         let plugin = pre
             .instantiate(&mut store)
             .map_err(|e| PluginError::ProcessingFailed(format!("instantiation failed: {}", e)))?;
-        let mut settings: Vec<(String, String)> = settings.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let mut settings: Vec<(String, String)> = settings
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
         settings.sort();
         let result = plugin
             .call_process(&mut store, &document_to_wit(doc), &settings)
-            .map_err(|e| PluginError::ProcessingFailed(guest_failure(&e, store.data().limiter.exceeded, limits)))?;
+            .map_err(|e| {
+                PluginError::ProcessingFailed(guest_failure(
+                    &e,
+                    store.data().limiter.exceeded,
+                    limits,
+                ))
+            })?;
         document_from_wit(result.map_err(PluginError::from)?)
     }
 }
@@ -280,13 +335,16 @@ fn prepare_cache_dir(dir: &Path) -> Result<PathBuf, String> {
     let dir = if dir.is_absolute() {
         dir.to_path_buf()
     } else {
-        std::env::current_dir().map_err(|e| format!("no working directory: {}", e))?.join(dir)
+        std::env::current_dir()
+            .map_err(|e| format!("no working directory: {}", e))?
+            .join(dir)
     };
     let meta = match std::fs::symlink_metadata(&dir) {
         Ok(meta) => meta,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             if let Some(parent) = dir.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| format!("cannot create parent directory: {}", e))?;
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("cannot create parent directory: {}", e))?;
             }
             match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
                 Ok(()) => {}
@@ -305,10 +363,17 @@ fn prepare_cache_dir(dir: &Path) -> Result<PathBuf, String> {
     }
     let host_uid = rustix::process::geteuid().as_raw();
     if meta.uid() != host_uid {
-        return Err(format!("is owned by uid {}, not by the host user (uid {})", meta.uid(), host_uid));
+        return Err(format!(
+            "is owned by uid {}, not by the host user (uid {})",
+            meta.uid(),
+            host_uid
+        ));
     }
     if meta.mode() & 0o022 != 0 {
-        return Err(format!("is writable by group or others (mode {:o})", meta.mode() & 0o7777));
+        return Err(format!(
+            "is writable by group or others (mode {:o})",
+            meta.mode() & 0o7777
+        ));
     }
     Ok(dir)
 }
@@ -321,8 +386,14 @@ fn prepare_cache_dir(_dir: &Path) -> Result<PathBuf, String> {
 /// Describes a failed guest call, naming the exceeded limit if there is one.
 fn guest_failure(e: &wasmtime::Error, memory_exceeded: bool, limits: &ResourceLimits) -> String {
     if memory_exceeded {
-        format!("guest exceeded max_memory_bytes ({} bytes)", limits.max_memory_bytes)
-    } else if matches!(e.downcast_ref::<wasmtime::Trap>(), Some(wasmtime::Trap::Interrupt)) {
+        format!(
+            "guest exceeded max_memory_bytes ({} bytes)",
+            limits.max_memory_bytes
+        )
+    } else if matches!(
+        e.downcast_ref::<wasmtime::Trap>(),
+        Some(wasmtime::Trap::Interrupt)
+    ) {
         format!("guest exceeded timeout_ms ({} ms)", limits.timeout_ms)
     } else {
         format!("guest trapped: {:#}", e)
@@ -372,11 +443,21 @@ fn time_from_wit(s: &str) -> PluginResult<chrono::DateTime<chrono::Utc>> {
 }
 
 fn bbox_to_wit(b: m::BoundingBox) -> w::BoundingBox {
-    w::BoundingBox { x: b.x, y: b.y, width: b.width, height: b.height }
+    w::BoundingBox {
+        x: b.x,
+        y: b.y,
+        width: b.width,
+        height: b.height,
+    }
 }
 
 fn bbox_from_wit(b: w::BoundingBox) -> m::BoundingBox {
-    m::BoundingBox { x: b.x, y: b.y, width: b.width, height: b.height }
+    m::BoundingBox {
+        x: b.x,
+        y: b.y,
+        width: b.width,
+        height: b.height,
+    }
 }
 
 /// Converts a models document to the WIT record.
@@ -443,7 +524,11 @@ fn document_to_wit(d: m::UnifiedDocument) -> w::Document {
             tags: x
                 .tags
                 .into_iter()
-                .map(|t| w::AiTag { label: t.label, confidence: t.confidence, model: t.model })
+                .map(|t| w::AiTag {
+                    label: t.label,
+                    confidence: t.confidence,
+                    model: t.model,
+                })
                 .collect(),
             description: x.description,
             embedding: x.embedding,
@@ -473,7 +558,11 @@ fn document_to_wit(d: m::UnifiedDocument) -> w::Document {
             regions: x
                 .regions
                 .into_iter()
-                .map(|r| w::TextRegion { text: r.text, confidence: r.confidence, bbox: bbox_to_wit(r.bbox) })
+                .map(|r| w::TextRegion {
+                    text: r.text,
+                    confidence: r.confidence,
+                    bbox: bbox_to_wit(r.bbox),
+                })
                 .collect(),
             primary_language: x.primary_language,
         }),
@@ -586,7 +675,11 @@ fn document_from_wit(d: w::Document) -> PluginResult<m::UnifiedDocument> {
             tags: x
                 .tags
                 .into_iter()
-                .map(|t| m::AiTag { label: t.label, confidence: t.confidence, model: t.model })
+                .map(|t| m::AiTag {
+                    label: t.label,
+                    confidence: t.confidence,
+                    model: t.model,
+                })
                 .collect(),
             description: x.description,
             embedding: x.embedding,
@@ -611,7 +704,11 @@ fn document_from_wit(d: w::Document) -> PluginResult<m::UnifiedDocument> {
             regions: x
                 .regions
                 .into_iter()
-                .map(|r| m::TextRegion { text: r.text, confidence: r.confidence, bbox: bbox_from_wit(r.bbox) })
+                .map(|r| m::TextRegion {
+                    text: r.text,
+                    confidence: r.confidence,
+                    bbox: bbox_from_wit(r.bbox),
+                })
                 .collect(),
             primary_language: x.primary_language,
         }),

@@ -4,7 +4,9 @@ use flagme_host::Storage;
 use flagme_plugin_face_detection::{FaceDetectionPlugin, FaceDetector};
 use flagme_sdk::{NoopCapabilities, Plugin, PluginContext};
 use std::sync::Arc;
-use wasm_geo_models::{BoundingBox, DetectedFace, FaceLandmarks, FacesInfo, FileInfo, UnifiedDocument};
+use wasm_geo_models::{
+    BoundingBox, DetectedFace, FaceLandmarks, FacesInfo, FileInfo, UnifiedDocument,
+};
 
 // face-detection AC-1: wasm-geo-models introduces FacesInfo, DetectedFace, BoundingBox and FaceLandmarks with complete serde compatibility
 #[test]
@@ -35,11 +37,15 @@ fn test_ac1_face_models_serialization() {
     };
 
     let serialized = serde_json::to_string(&faces_info).expect("Serialization failed");
-    let deserialized: FacesInfo = serde_json::from_str(&serialized).expect("Deserialization failed");
+    let deserialized: FacesInfo =
+        serde_json::from_str(&serialized).expect("Deserialization failed");
 
     assert_eq!(faces_info, deserialized);
     assert_eq!(deserialized.faces.len(), 1);
-    assert_eq!(deserialized.faces[0].landmarks.as_ref().unwrap().nose, (0.50, 0.45));
+    assert_eq!(
+        deserialized.faces[0].landmarks.as_ref().unwrap().nose,
+        (0.50, 0.45)
+    );
 }
 
 // face-detection AC-2: flagme-plugin-face-detection compiles as plugin crate with valid metadata
@@ -47,7 +53,11 @@ fn test_ac1_face_models_serialization() {
 fn test_ac2_plugin_contract_metadata() {
     let plugin = FaceDetectionPlugin::new();
     assert_eq!(plugin.name(), "face-detection");
-    assert_eq!(plugin.version(), env!("CARGO_PKG_VERSION"), "all crates share the workspace version");
+    assert_eq!(
+        plugin.version(),
+        env!("CARGO_PKG_VERSION"),
+        "all crates share the workspace version"
+    );
 }
 
 // face-detection AC-4: Relational tables faces and persons are created in media.db and populated via Storage::save_document
@@ -91,7 +101,9 @@ fn test_ac4_sqlite_face_persistence() {
     storage.save_document(&doc).expect("Save document failed");
 
     // Retrieve via Storage::get_document
-    let loaded = storage.get_document("photo-family-sql").expect("Photo not found");
+    let loaded = storage
+        .get_document("photo-family-sql")
+        .expect("Photo not found");
     assert!(loaded.faces.is_some());
     let faces = loaded.faces.unwrap();
     assert_eq!(faces.faces.len(), 1);
@@ -113,7 +125,12 @@ impl FaceDetector for TwoFaceDetector {
         }
         let face = |id: &str, x: f32| DetectedFace {
             id: id.to_string(),
-            bbox: BoundingBox { x, y: 0.25, width: 0.25, height: 0.35 },
+            bbox: BoundingBox {
+                x,
+                y: 0.25,
+                width: 0.25,
+                height: 0.35,
+            },
             confidence: 0.93,
             landmarks: Some(FaceLandmarks {
                 left_eye: (x + 0.07, 0.35),

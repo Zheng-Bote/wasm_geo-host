@@ -51,7 +51,10 @@ fn test_ac2_plugin_exports_normalized_embeddings() {
 
     // Check normalization (L2-norm should be close to 1.0)
     let norm_sq: f32 = emb.iter().map(|v| v * v).sum();
-    assert!((norm_sq.sqrt() - 1.0).abs() < 1e-4, "Embedding must be normalized");
+    assert!(
+        (norm_sq.sqrt() - 1.0).abs() < 1e-4,
+        "Embedding must be normalized"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -91,7 +94,9 @@ fn test_ac3_storage_persists_and_reads_embeddings() {
     storage.save_document(&doc).expect("Save document failed");
 
     // Read back embedding
-    let retrieved = storage.get_embedding("photo-emb-1").expect("Embedding not retrieved");
+    let retrieved = storage
+        .get_embedding("photo-emb-1")
+        .expect("Embedding not retrieved");
     assert_eq!(retrieved.len(), 512);
     assert!((retrieved[0] - 1.0).abs() < 1e-6);
     assert!((retrieved[1] - 0.0).abs() < 1e-6);
@@ -170,15 +175,25 @@ fn test_ac4_find_similar_cosine_ranking() {
     });
     storage.save_document(&doc_far).unwrap();
 
-    let results = storage.find_similar("target", 10).expect("find_similar failed");
+    let results = storage
+        .find_similar("target", 10)
+        .expect("find_similar failed");
     assert_eq!(results.len(), 2);
     // Highest similarity must be "close"
     assert_eq!(results[0].photo_id, "close");
-    assert!(results[0].score > 0.9, "Score should be > 0.9, was {}", results[0].score);
+    assert!(
+        results[0].score > 0.9,
+        "Score should be > 0.9, was {}",
+        results[0].score
+    );
 
     // Second is "far"
     assert_eq!(results[1].photo_id, "far");
-    assert!(results[1].score < 0.1, "Score should be approx 0, was {}", results[1].score);
+    assert!(
+        results[1].score < 0.1,
+        "Score should be approx 0, was {}",
+        results[1].score
+    );
 
     let _ = std::fs::remove_file(&db_path);
 }

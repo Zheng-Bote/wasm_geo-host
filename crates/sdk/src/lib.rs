@@ -1,6 +1,6 @@
-pub use wasm_geo_models::*;
 pub use serde;
 pub use serde_json;
+pub use wasm_geo_models::*;
 
 pub mod component;
 pub mod settings;
@@ -13,7 +13,9 @@ use std::sync::Arc;
 /// Path of the image a pixel-processing plugin reads (ADR 0011): the working image written by
 /// `image-convert` if set, otherwise the original file.
 pub fn pixel_source(doc: &UnifiedDocument) -> &str {
-    doc.working_image.as_ref().map_or(doc.file.path.as_str(), |w| w.path.as_str())
+    doc.working_image
+        .as_ref()
+        .map_or(doc.file.path.as_str(), |w| w.path.as_str())
 }
 
 /// Image a plugin may use for images that are shown, e.g. thumbnails (ADR 0012, ADR 0015):
@@ -123,7 +125,9 @@ pub trait Plugin: Send + Sync {
 pub fn modified_unix_seconds(path: &Path) -> PluginResult<u64> {
     let modified = std::fs::metadata(path)
         .and_then(|m| m.modified())
-        .map_err(|e| PluginError::Io(format!("fs_modified failed for {}: {}", path.display(), e)))?;
+        .map_err(|e| {
+            PluginError::Io(format!("fs_modified failed for {}: {}", path.display(), e))
+        })?;
     modified
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())

@@ -21,7 +21,9 @@ use wasm_geo_models::{FileInfo, LocationInfo, TimelineInfo, UnifiedDocument};
 fn init_db(tag: &str) -> (PathBuf, PathBuf) {
     let dir = common::temp_dir(tag);
     let db = dir.join("media.db");
-    Storage::new(db.to_string_lossy().to_string()).init_schema().unwrap();
+    Storage::new(db.to_string_lossy().to_string())
+        .init_schema()
+        .unwrap();
     (dir, db)
 }
 
@@ -40,7 +42,10 @@ fn runtime_config(db: &Path, pipeline: &[&str]) -> AppConfig {
 
 /// Generation the runtime uses for `plugin` under `config`.
 fn generation_of(rt: &PluginRuntime, config: &AppConfig, plugin: &str) -> String {
-    generation(rt.plugin_version(plugin).unwrap(), &config.plugins[plugin].settings)
+    generation(
+        rt.plugin_version(plugin).unwrap(),
+        &config.plugins[plugin].settings,
+    )
 }
 
 /// Rows of `kv_store` as `plugin|key`, sorted.
@@ -50,7 +55,9 @@ fn kv_rows(db: &Path) -> String {
 
 /// Open-Meteo archive response for one day (24 hourly values; 12:00 = 18.5 °C, code 2).
 fn open_meteo_body() -> String {
-    let temps: Vec<&str> = (0..24).map(|h| if h == 12 { "18.5" } else { "10.0" }).collect();
+    let temps: Vec<&str> = (0..24)
+        .map(|h| if h == 12 { "18.5" } else { "10.0" })
+        .collect();
     let codes: Vec<&str> = (0..24).map(|h| if h == 12 { "2" } else { "0" }).collect();
     format!(
         r#"{{"hourly":{{"time":[],"temperature_2m":[{}],"weather_code":[{}],"relative_humidity_2m":[{}],"precipitation":[{}],"is_day":[{}]}}}}"#,
@@ -77,7 +84,12 @@ fn counting_server(body: String) -> (String, Arc<AtomicUsize>) {
                 line.clear();
             }
             counter.fetch_add(1, Ordering::SeqCst);
-            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
         }
     });
     (base, count)
@@ -87,9 +99,19 @@ fn counting_server(body: String) -> (String, Arc<AtomicUsize>) {
 fn located_doc(id: &str) -> UnifiedDocument {
     let mut doc = UnifiedDocument::new(
         id,
-        FileInfo { path: format!("/p/{}.jpg", id), filename: format!("{}.jpg", id), size_bytes: 1, mime_type: "image/jpeg".into(), sha256: None },
+        FileInfo {
+            path: format!("/p/{}.jpg", id),
+            filename: format!("{}.jpg", id),
+            size_bytes: 1,
+            mime_type: "image/jpeg".into(),
+            sha256: None,
+        },
     );
-    doc.location = Some(LocationInfo { latitude: Some(48.137), longitude: Some(11.575), ..Default::default() });
+    doc.location = Some(LocationInfo {
+        latitude: Some(48.137),
+        longitude: Some(11.575),
+        ..Default::default()
+    });
     doc.timeline = Some(TimelineInfo {
         taken_at: Some(Utc.with_ymd_and_hms(2025, 6, 1, 12, 0, 0).unwrap()),
         imported_at: Utc::now(),
@@ -103,7 +125,13 @@ fn located_doc(id: &str) -> UnifiedDocument {
 fn file_doc(id: &str, path: &str) -> UnifiedDocument {
     UnifiedDocument::new(
         id,
-        FileInfo { path: path.into(), filename: "f.jpg".into(), size_bytes: 1, mime_type: "image/jpeg".into(), sha256: None },
+        FileInfo {
+            path: path.into(),
+            filename: "f.jpg".into(),
+            size_bytes: 1,
+            mime_type: "image/jpeg".into(),
+            sha256: None,
+        },
     )
 }
 
@@ -139,7 +167,9 @@ fn test_ac1_value_survives_new_runtime() {
     let config = runtime_config(&db, &["duplicate"]);
 
     let first = PluginRuntime::new(config.clone()).unwrap();
-    let doc = first.execute_plugin("duplicate", file_doc("doc_a", &photo)).unwrap();
+    let doc = first
+        .execute_plugin("duplicate", file_doc("doc_a", &photo))
+        .unwrap();
     let sha = doc.duplicate.unwrap().sha256;
     let gen = generation_of(&first, &config, "duplicate");
     drop(first);
@@ -147,7 +177,10 @@ fn test_ac1_value_survives_new_runtime() {
     let second = PluginRuntime::new(config.clone()).unwrap();
     assert_eq!(generation_of(&second, &config, "duplicate"), gen);
     let scope = KvScope::new(KvStore::new(db_str(&db)), "duplicate", gen);
-    assert_eq!(scope.get(&format!("sha256:{}", sha)).unwrap().as_deref(), Some("doc_a"));
+    assert_eq!(
+        scope.get(&format!("sha256:{}", sha)).unwrap().as_deref(),
+        Some("doc_a")
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -156,24 +189,47 @@ fn test_ac1_value_survives_new_runtime() {
 fn test_ac2_plugins_are_separated() {
     let (dir, db) = init_db("pkv_ac2");
     let store = KvStore::new(db_str(&db));
-    let a = CapabilityManager::new("plugin-a", vec!["kv".into()], Some(KvScope::new(store.clone(), "plugin-a", "g1")));
-    let b = CapabilityManager::new("plugin-b", vec!["kv".into()], Some(KvScope::new(store.clone(), "plugin-b", "g1")));
+    let a = CapabilityManager::new(
+        "plugin-a",
+        vec!["kv".into()],
+        Some(KvScope::new(store.clone(), "plugin-a", "g1")),
+    );
+    let b = CapabilityManager::new(
+        "plugin-b",
+        vec!["kv".into()],
+        Some(KvScope::new(store.clone(), "plugin-b", "g1")),
+    );
     a.kv_set("shared", "from a").unwrap();
     b.kv_set("shared", "from b").unwrap();
     assert_eq!(a.kv_get("shared").unwrap().as_deref(), Some("from a"));
     assert_eq!(b.kv_get("shared").unwrap().as_deref(), Some("from b"));
     assert_eq!(kv_rows(&db), "plugin-a|shared\nplugin-b|shared");
 
-    let denied = CapabilityManager::new("plugin-c", vec![], Some(KvScope::new(store, "plugin-c", "g1")));
-    assert!(matches!(denied.kv_get("shared"), Err(PluginError::CapabilityDenied(_))));
-    assert!(matches!(denied.kv_set("shared", "x"), Err(PluginError::CapabilityDenied(_))));
+    let denied = CapabilityManager::new(
+        "plugin-c",
+        vec![],
+        Some(KvScope::new(store, "plugin-c", "g1")),
+    );
+    assert!(matches!(
+        denied.kv_get("shared"),
+        Err(PluginError::CapabilityDenied(_))
+    ));
+    assert!(matches!(
+        denied.kv_set("shared", "x"),
+        Err(PluginError::CapabilityDenied(_))
+    ));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 // persistent-kv AC-3: the generation depends on the component version and every setting, not on their order
 #[test]
 fn test_ac3_generation_depends_on_version_and_settings() {
-    let s = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
+    let s = |pairs: &[(&str, &str)]| {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect::<HashMap<_, _>>()
+    };
     let base = generation("0.8.0", &s(&[("a", "1"), ("b", "2")]));
     assert_eq!(base.len(), 16);
     assert_eq!(base, generation("0.8.0", &s(&[("b", "2"), ("a", "1")])));
@@ -189,32 +245,73 @@ fn test_ac3_new_settings_hide_old_entries() {
     let photo = common::write_file(&dir, "a.jpg", &common::plain_jpeg(32, 24));
     let (base, _) = counting_server(open_meteo_body());
     let mut config = runtime_config(&db, &["duplicate", "weather-enrich"]);
-    config.plugins.get_mut("weather-enrich").unwrap().settings.insert("endpoint".into(), format!("{}/archive", base));
+    config
+        .plugins
+        .get_mut("weather-enrich")
+        .unwrap()
+        .settings
+        .insert("endpoint".into(), format!("{}/archive", base));
 
     let rt = PluginRuntime::new(config.clone()).unwrap();
-    rt.execute_plugin("duplicate", file_doc("doc_a", &photo)).unwrap();
-    assert!(rt.execute_plugin("weather-enrich", located_doc("doc_w")).unwrap().weather.is_some());
+    rt.execute_plugin("duplicate", file_doc("doc_a", &photo))
+        .unwrap();
+    assert!(rt
+        .execute_plugin("weather-enrich", located_doc("doc_w"))
+        .unwrap()
+        .weather
+        .is_some());
     let old_gen = generation_of(&rt, &config, "weather-enrich");
     drop(rt);
-    assert_eq!(common::sql(&db, "SELECT count(*) FROM kv_store WHERE plugin = 'weather-enrich';"), "1");
-    let duplicate_rows = common::sql(&db, "SELECT key FROM kv_store WHERE plugin = 'duplicate' ORDER BY key;");
+    assert_eq!(
+        common::sql(
+            &db,
+            "SELECT count(*) FROM kv_store WHERE plugin = 'weather-enrich';"
+        ),
+        "1"
+    );
+    let duplicate_rows = common::sql(
+        &db,
+        "SELECT key FROM kv_store WHERE plugin = 'duplicate' ORDER BY key;",
+    );
     assert!(!duplicate_rows.is_empty());
 
-    config.plugins.get_mut("weather-enrich").unwrap().settings.insert("coordinate_precision".into(), "3".into());
+    config
+        .plugins
+        .get_mut("weather-enrich")
+        .unwrap()
+        .settings
+        .insert("coordinate_precision".into(), "3".into());
     let rt = PluginRuntime::new(config.clone()).unwrap();
     let new_gen = generation_of(&rt, &config, "weather-enrich");
     assert_ne!(old_gen, new_gen);
-    assert_eq!(common::sql(&db, "SELECT count(*) FROM kv_store WHERE plugin = 'weather-enrich';"), "0", "old entries are pruned at start");
     assert_eq!(
-        common::sql(&db, "SELECT key FROM kv_store WHERE plugin = 'duplicate' ORDER BY key;"),
+        common::sql(
+            &db,
+            "SELECT count(*) FROM kv_store WHERE plugin = 'weather-enrich';"
+        ),
+        "0",
+        "old entries are pruned at start"
+    );
+    assert_eq!(
+        common::sql(
+            &db,
+            "SELECT key FROM kv_store WHERE plugin = 'duplicate' ORDER BY key;"
+        ),
         duplicate_rows,
         "other plugins keep theirs"
     );
 
     // Without pruning, an entry of the old generation is invisible as well.
     let store = KvStore::new(db_str(&db));
-    store.set("weather-enrich", &old_gen, "weather:old", "{}").unwrap();
-    assert_eq!(KvScope::new(store, "weather-enrich", new_gen).get("weather:old").unwrap(), None);
+    store
+        .set("weather-enrich", &old_gen, "weather:old", "{}")
+        .unwrap();
+    assert_eq!(
+        KvScope::new(store, "weather-enrich", new_gen)
+            .get("weather:old")
+            .unwrap(),
+        None
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -224,11 +321,26 @@ fn test_ac4_weather_queried_once() {
     let (dir, db) = init_db("pkv_ac4");
     let (base, count) = counting_server(open_meteo_body());
     let mut config = runtime_config(&db, &["weather-enrich"]);
-    config.plugins.get_mut("weather-enrich").unwrap().settings.insert("endpoint".into(), format!("{}/archive", base));
+    config
+        .plugins
+        .get_mut("weather-enrich")
+        .unwrap()
+        .settings
+        .insert("endpoint".into(), format!("{}/archive", base));
 
-    let first = PluginRuntime::new(config.clone()).unwrap().execute_plugin("weather-enrich", located_doc("doc_1")).unwrap();
-    let second = PluginRuntime::new(config).unwrap().execute_plugin("weather-enrich", located_doc("doc_1")).unwrap();
-    assert_eq!(count.load(Ordering::SeqCst), 1, "the second runtime asked the weather service again");
+    let first = PluginRuntime::new(config.clone())
+        .unwrap()
+        .execute_plugin("weather-enrich", located_doc("doc_1"))
+        .unwrap();
+    let second = PluginRuntime::new(config)
+        .unwrap()
+        .execute_plugin("weather-enrich", located_doc("doc_1"))
+        .unwrap();
+    assert_eq!(
+        count.load(Ordering::SeqCst),
+        1,
+        "the second runtime asked the weather service again"
+    );
     assert_eq!(first.weather, second.weather);
     assert_eq!(second.weather.unwrap().temperature, Some(18.5));
     let _ = std::fs::remove_dir_all(&dir);
@@ -245,19 +357,25 @@ fn test_ac5_duplicate_across_runs() {
     let b = common::write_file(&dir, "b.jpg", &bytes);
     let run = |path: &str| -> Value {
         let out = host(&dir, &["process", path, "--config", cfg]);
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         serde_json::from_slice(&out.stdout).unwrap()
     };
 
     let first = run(&a);
     let id_a = first["id"].as_str().unwrap().to_string();
     let second = run(&b);
-    let dups: Vec<String> = serde_json::from_value(second["duplicate"]["duplicates"].clone()).unwrap_or_default();
+    let dups: Vec<String> =
+        serde_json::from_value(second["duplicate"]["duplicates"].clone()).unwrap_or_default();
     assert!(dups.contains(&id_a), "{:?} lacks {}", dups, id_a);
 
     std::fs::remove_file(dir.join("media.db")).unwrap();
     let third = run(&b);
-    let dups: Vec<String> = serde_json::from_value(third["duplicate"]["duplicates"].clone()).unwrap_or_default();
+    let dups: Vec<String> =
+        serde_json::from_value(third["duplicate"]["duplicates"].clone()).unwrap_or_default();
     assert!(!dups.contains(&id_a), "{:?} still names {}", dups, id_a);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -271,15 +389,44 @@ fn test_ac6_watch_workers_keep_every_entry() {
         let photos = dir.join("photos");
         std::fs::create_dir_all(&photos).unwrap();
         for i in 0..20u32 {
-            std::fs::write(photos.join(format!("p{:02}.jpg", i)), common::plain_jpeg(16 + i, 12 + i)).unwrap();
+            std::fs::write(
+                photos.join(format!("p{:02}.jpg", i)),
+                common::plain_jpeg(16 + i, 12 + i),
+            )
+            .unwrap();
         }
-        let out = host(&dir, &["watch", photos.to_str().unwrap(), "--config", config.to_str().unwrap(), "--once", "--workers", "4"]);
+        let out = host(
+            &dir,
+            &[
+                "watch",
+                photos.to_str().unwrap(),
+                "--config",
+                config.to_str().unwrap(),
+                "--once",
+                "--workers",
+                "4",
+            ],
+        );
         let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(out.status.success(), "round {}: {}\n{}", round, stdout, String::from_utf8_lossy(&out.stderr));
-        assert!(stdout.contains("20 files: 20 processed"), "round {}: {}", round, stdout);
+        assert!(
+            out.status.success(),
+            "round {}: {}\n{}",
+            round,
+            stdout,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            stdout.contains("20 files: 20 processed"),
+            "round {}: {}",
+            round,
+            stdout
+        );
         let db = dir.join("media.db");
         assert_eq!(
-            common::sql(&db, "SELECT count(*) FROM kv_store WHERE plugin = 'duplicate' AND key LIKE 'sha256:%';"),
+            common::sql(
+                &db,
+                "SELECT count(*) FROM kv_store WHERE plugin = 'duplicate' AND key LIKE 'sha256:%';"
+            ),
             "20",
             "round {}",
             round
@@ -292,13 +439,21 @@ fn test_ac6_watch_workers_keep_every_entry() {
 #[test]
 fn test_ac7_limits() {
     let (dir, db) = init_db("pkv_ac7");
-    let caps = CapabilityManager::new("p", vec!["kv".into()], Some(KvScope::new(KvStore::new(db_str(&db)), "p", "g")));
+    let caps = CapabilityManager::new(
+        "p",
+        vec!["kv".into()],
+        Some(KvScope::new(KvStore::new(db_str(&db)), "p", "g")),
+    );
     caps.kv_set("k", "old").unwrap();
 
     let long_key = "k".repeat(KV_MAX_KEY_BYTES + 1);
     let err = caps.kv_set(&long_key, "v").unwrap_err().to_string();
     assert!(err.contains("1024"), "{}", err);
-    assert!(caps.kv_get(&long_key).unwrap_err().to_string().contains("1024"));
+    assert!(caps
+        .kv_get(&long_key)
+        .unwrap_err()
+        .to_string()
+        .contains("1024"));
     caps.kv_set(&"k".repeat(KV_MAX_KEY_BYTES), "v").unwrap();
 
     let too_big = "x".repeat(KV_MAX_VALUE_BYTES + 1);
@@ -308,7 +463,10 @@ fn test_ac7_limits() {
 
     let exact = "x".repeat(KV_MAX_VALUE_BYTES);
     caps.kv_set("k", &exact).unwrap();
-    assert_eq!(caps.kv_get("k").unwrap().map(|v| v.len()), Some(KV_MAX_VALUE_BYTES));
+    assert_eq!(
+        caps.kv_get("k").unwrap().map(|v| v.len()),
+        Some(KV_MAX_VALUE_BYTES)
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -317,12 +475,24 @@ fn test_ac7_limits() {
 fn test_ac7_uninitialised_store_is_an_error() {
     let dir = common::temp_dir("pkv_ac7_none");
     let db = dir.join("missing.db");
-    let caps = CapabilityManager::new("p", vec!["kv".into()], Some(KvScope::new(KvStore::new(db_str(&db)), "p", "g")));
-    assert!(caps.kv_set("k", "v").unwrap_err().to_string().contains("not initialised"));
+    let caps = CapabilityManager::new(
+        "p",
+        vec!["kv".into()],
+        Some(KvScope::new(KvStore::new(db_str(&db)), "p", "g")),
+    );
+    assert!(caps
+        .kv_set("k", "v")
+        .unwrap_err()
+        .to_string()
+        .contains("not initialised"));
     assert!(caps.kv_get("k").is_err());
     assert!(!db.exists());
     let none = CapabilityManager::new("p", vec!["kv".into()], None);
-    assert!(none.kv_get("k").unwrap_err().to_string().contains("no store"));
+    assert!(none
+        .kv_get("k")
+        .unwrap_err()
+        .to_string()
+        .contains("no store"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -336,20 +506,42 @@ fn test_ac8_kv_clear() {
     store.set("weather-enrich", "g", "a", "1").unwrap();
     store.set("duplicate", "g", "b", "2").unwrap();
 
-    let out = host(&dir, &["kv", "clear", "--plugin", "weather-enrich", "--config", cfg]);
-    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
-    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "Removed 1 KV entries of plugin 'weather-enrich'");
+    let out = host(
+        &dir,
+        &["kv", "clear", "--plugin", "weather-enrich", "--config", cfg],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "Removed 1 KV entries of plugin 'weather-enrich'"
+    );
     assert_eq!(kv_rows(&db), "duplicate|b");
 
     let out = host(&dir, &["kv", "clear", "--config", cfg]);
     assert_eq!(out.status.code(), Some(0));
-    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "Removed 1 KV entries");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "Removed 1 KV entries"
+    );
     assert_eq!(kv_rows(&db), "");
 
-    for args in [vec!["kv", "clear", "--bogus"], vec!["kv", "list"], vec!["kv"]] {
+    for args in [
+        vec!["kv", "clear", "--bogus"],
+        vec!["kv", "list"],
+        vec!["kv"],
+    ] {
         let out = host(&dir, &args);
         assert_eq!(out.status.code(), Some(2), "{:?}", args);
-        assert!(String::from_utf8_lossy(&out.stderr).contains("kv clear [--plugin <NAME>]"), "{:?}", args);
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("kv clear [--plugin <NAME>]"),
+            "{:?}",
+            args
+        );
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -361,14 +553,29 @@ fn test_ac9_v080_database_gets_kv_table() {
     let db = dir.join("media.db");
     let fixture = common::repo_root().join("crates/host/tests/fixtures/storage-0.8.0");
     std::fs::copy(fixture.join("media.db"), &db).unwrap();
-    let expected: Value = serde_json::from_str(&std::fs::read_to_string(fixture.join("expected.json")).unwrap()).unwrap();
-    assert_eq!(common::sql(&db, "SELECT count(*) FROM sqlite_master WHERE name = 'kv_store';"), "0");
+    let expected: Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture.join("expected.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        common::sql(
+            &db,
+            "SELECT count(*) FROM sqlite_master WHERE name = 'kv_store';"
+        ),
+        "0"
+    );
 
     let storage = Storage::new(db_str(&db));
     storage.init_schema().unwrap();
-    assert_eq!(common::sql(&db, "SELECT count(*) FROM sqlite_master WHERE name = 'kv_store';"), "1");
+    assert_eq!(
+        common::sql(
+            &db,
+            "SELECT count(*) FROM sqlite_master WHERE name = 'kv_store';"
+        ),
+        "1"
+    );
     for id in storage.document_ids() {
-        let want: UnifiedDocument = serde_json::from_value(expected["documents"][&id].clone()).unwrap();
+        let want: UnifiedDocument =
+            serde_json::from_value(expected["documents"][&id].clone()).unwrap();
         assert_eq!(storage.get_document(&id).unwrap(), want, "{}", id);
     }
     assert!(KvStore::new(db_str(&db)).is_available());
@@ -383,7 +590,10 @@ fn test_ac10_documentation() {
     for (name, needles) in [
         ("README.md", vec!["kv clear", "ADR 0017"]),
         ("docs/deployment-guide.md", vec!["kv clear", "kv_store"]),
-        ("docs/plugin-development-guide.md", vec!["kv_store", "1 KiB", "8 MiB", "generation"]),
+        (
+            "docs/plugin-development-guide.md",
+            vec!["kv_store", "1 KiB", "8 MiB", "generation"],
+        ),
         ("docs/security_de.md", vec!["kv_store"]),
         ("docs/arc42.md", vec!["kv_store", "0017-persistent-kv"]),
     ] {
@@ -393,8 +603,18 @@ fn test_ac10_documentation() {
         }
     }
     let arc42 = read("docs/arc42.md");
-    assert!(!arc42.contains("**KV-Speicher nur im Arbeitsspeicher:** Der Cache"), "arc42 risk 3 unchanged");
+    assert!(
+        !arc42.contains("**KV-Speicher nur im Arbeitsspeicher:** Der Cache"),
+        "arc42 risk 3 unchanged"
+    );
     let changelog = read("CHANGELOG.md");
-    let unreleased = &changelog[changelog.find("## [Unreleased]").unwrap()..changelog.find("## [0.8.0]").unwrap()];
-    assert!(unreleased.contains("#99") && unreleased.contains("ADR 0017") && unreleased.contains("kv clear"), "{}", unreleased);
+    let unreleased = &changelog
+        [changelog.find("## [Unreleased]").unwrap()..changelog.find("## [0.8.0]").unwrap()];
+    assert!(
+        unreleased.contains("#99")
+            && unreleased.contains("ADR 0017")
+            && unreleased.contains("kv clear"),
+        "{}",
+        unreleased
+    );
 }

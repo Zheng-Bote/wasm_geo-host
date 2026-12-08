@@ -35,7 +35,12 @@ fn serve(body: &'static str) -> (String, mpsc::Receiver<String>) {
                     inner.clear();
                 }
             }
-            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
         }
     });
     (addr, rx)
@@ -50,10 +55,24 @@ fn test_ac1_ac7_environment() {
     let (proxy, proxy_requests) = serve("from proxy");
 
     std::env::set_var("PATH", "");
-    for var in ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"] {
+    for var in [
+        "HTTP_PROXY",
+        "http_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+        "NO_PROXY",
+        "no_proxy",
+    ] {
         std::env::remove_var(var);
     }
-    assert_eq!(manager().http_get(&format!("http://{}/direct", origin)).unwrap(), "from origin");
+    assert_eq!(
+        manager()
+            .http_get(&format!("http://{}/direct", origin))
+            .unwrap(),
+        "from origin"
+    );
     assert!(origin_requests.recv().unwrap().starts_with("GET /direct "));
     let closed = {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -62,7 +81,11 @@ fn test_ac1_ac7_environment() {
         format!("http://{}/x", a)
     };
     let err = manager().http_get(&closed).unwrap_err();
-    assert!(matches!(&err, PluginError::Io(m) if m.starts_with(&format!("http_get {}: ", closed))), "{:?}", err);
+    assert!(
+        matches!(&err, PluginError::Io(m) if m.starts_with(&format!("http_get {}: ", closed))),
+        "{:?}",
+        err
+    );
 
     // The origin is addressed by a name that is not in NO_PROXY, so the request must go to
     // the proxy, which ureq asks for a tunnel to the origin (CONNECT host:port).
@@ -71,11 +94,23 @@ fn test_ac1_ac7_environment() {
     let target = format!("http://{}/via-proxy", origin);
     assert_eq!(manager().http_get(&target).unwrap(), "from proxy");
     let line = proxy_requests.recv().unwrap();
-    assert!(line.starts_with(&format!("CONNECT {} ", origin)), "{}", line);
-    assert!(origin_requests.try_recv().is_err(), "the origin must not be contacted directly");
+    assert!(
+        line.starts_with(&format!("CONNECT {} ", origin)),
+        "{}",
+        line
+    );
+    assert!(
+        origin_requests.try_recv().is_err(),
+        "the origin must not be contacted directly"
+    );
 
     // localhost is in NO_PROXY: direct connection to the origin.
     let port = origin.rsplit(':').next().unwrap();
-    assert_eq!(manager().http_get(&format!("http://localhost:{}/bypass", port)).unwrap(), "from origin");
+    assert_eq!(
+        manager()
+            .http_get(&format!("http://localhost:{}/bypass", port))
+            .unwrap(),
+        "from origin"
+    );
     assert!(origin_requests.recv().unwrap().starts_with("GET /bypass "));
 }

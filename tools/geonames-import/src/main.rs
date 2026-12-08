@@ -5,8 +5,15 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
-    let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
-    let (Some(input), Some(output), Some(date)) = (value("--input"), value("--output"), value("--date")) else {
+    let value = |flag: &str| {
+        args.iter()
+            .position(|a| a == flag)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
+    let (Some(input), Some(output), Some(date)) =
+        (value("--input"), value("--output"), value("--date"))
+    else {
         eprintln!("usage: geonames-import --input <dir> --output <places.bin> --date <YYYY-MM-DD>");
         return ExitCode::from(2);
     };

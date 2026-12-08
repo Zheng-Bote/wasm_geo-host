@@ -143,12 +143,19 @@ impl Plugin for CountryFlagPlugin {
         env!("CARGO_PKG_VERSION")
     }
 
-    fn process(&self, mut doc: UnifiedDocument, ctx: &PluginContext) -> PluginResult<UnifiedDocument> {
+    fn process(
+        &self,
+        mut doc: UnifiedDocument,
+        ctx: &PluginContext,
+    ) -> PluginResult<UnifiedDocument> {
         let _settings = self.settings.get_or_parse(ctx);
         let country_code = match &doc.location {
             Some(loc) if loc.country_code.is_some() => loc.country_code.clone().unwrap(),
             _ => {
-                ctx.capabilities.log("info", "No country code present in document location; skipping country flag");
+                ctx.capabilities.log(
+                    "info",
+                    "No country code present in document location; skipping country flag",
+                );
                 return Ok(doc);
             }
         };
@@ -156,7 +163,10 @@ impl Plugin for CountryFlagPlugin {
         if let Some(info) = self.lookup(&country_code) {
             ctx.capabilities.log(
                 "info",
-                &format!("Enriched country metadata for {}: {}", country_code, info.flag_emoji),
+                &format!(
+                    "Enriched country metadata for {}: {}",
+                    country_code, info.flag_emoji
+                ),
             );
             doc.country = Some(info);
         }

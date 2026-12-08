@@ -49,7 +49,8 @@ impl PluginSettings for AiTaggingSettings {
         r.not_supported("model_tier", &[], reason);
         r.not_supported("device", &[], reason);
         Self {
-            embedding_dim: r.u32("embedding_dim", &[], 64..=2048, base.embedding_dim as u32) as usize,
+            embedding_dim: r.u32("embedding_dim", &[], 64..=2048, base.embedding_dim as u32)
+                as usize,
             model_path: r.path("model_path", &[], &base.model_path),
             max_tags: r.u32("max_tags", &[], 1..=20, base.max_tags),
             min_confidence: r.f32("min_confidence", &[], 0.0..=1.0, base.min_confidence),
@@ -60,7 +61,10 @@ impl PluginSettings for AiTaggingSettings {
 /// Checks the embedding dimension and L2-normalises it.
 ///
 /// Returns `Err` with a reason if the dimension does not match or the vector is zero / not finite.
-pub fn normalize_embedding(mut embedding: Vec<f32>, expected_dim: usize) -> Result<Vec<f32>, String> {
+pub fn normalize_embedding(
+    mut embedding: Vec<f32>,
+    expected_dim: usize,
+) -> Result<Vec<f32>, String> {
     if embedding.len() != expected_dim {
         return Err(format!(
             "embedding has dimension {}, expected {}",
@@ -119,9 +123,16 @@ impl Plugin for AiTaggingPlugin {
         env!("CARGO_PKG_VERSION")
     }
 
-    fn process(&self, mut doc: UnifiedDocument, ctx: &PluginContext) -> PluginResult<UnifiedDocument> {
+    fn process(
+        &self,
+        mut doc: UnifiedDocument,
+        ctx: &PluginContext,
+    ) -> PluginResult<UnifiedDocument> {
         let settings = self.settings.get_or_parse(ctx);
-        let warn = |msg: String| ctx.capabilities.log("warn", &format!("ai-tagging: {}", msg));
+        let warn = |msg: String| {
+            ctx.capabilities
+                .log("warn", &format!("ai-tagging: {}", msg))
+        };
 
         // Built-in CLIP model: read and verify the model file for this call (fresh instance per
         // document, ADR 0003). An injected model takes precedence.
@@ -173,7 +184,11 @@ impl Plugin for AiTaggingPlugin {
         };
         ctx.capabilities.log(
             "info",
-            &format!("Running vision model '{}' on '{}'", model.model_name(), source),
+            &format!(
+                "Running vision model '{}' on '{}'",
+                model.model_name(),
+                source
+            ),
         );
         let result = match &engine {
             Engine::Injected(m) => m.analyze(&bytes, dim),
@@ -194,7 +209,12 @@ impl Plugin for AiTaggingPlugin {
                 }
                 doc.ai = Some(info);
             }
-            Err(e) => warn(format!("model '{}' failed on '{}': {}", model.model_name(), source, e)),
+            Err(e) => warn(format!(
+                "model '{}' failed on '{}': {}",
+                model.model_name(),
+                source,
+                e
+            )),
         }
         Ok(doc)
     }

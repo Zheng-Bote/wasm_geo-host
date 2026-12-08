@@ -14,7 +14,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 fn doc(path: &str) -> UnifiedDocument {
-    let filename = Path::new(path).file_name().unwrap().to_string_lossy().to_string();
+    let filename = Path::new(path)
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
     UnifiedDocument::new(
         "doc-1",
         FileInfo {
@@ -28,8 +32,10 @@ fn doc(path: &str) -> UnifiedDocument {
 }
 
 fn ctx(caps: &Arc<LogCaps>, pairs: &[(&str, &str)]) -> PluginContext {
-    let settings: HashMap<String, String> =
-        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let settings: HashMap<String, String> = pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
     PluginContext::with_settings(caps.clone(), settings)
 }
 
@@ -50,8 +56,12 @@ fn motif(w: u32, h: u32) -> RgbImage {
 fn encode(img: &RgbImage, format: ImageFormat, quality: u8) -> Vec<u8> {
     let mut out = Vec::new();
     match format {
-        ImageFormat::Jpeg => JpegEncoder::new_with_quality(&mut out, quality).encode_image(img).unwrap(),
-        _ => img.write_to(&mut std::io::Cursor::new(&mut out), format).unwrap(),
+        ImageFormat::Jpeg => JpegEncoder::new_with_quality(&mut out, quality)
+            .encode_image(img)
+            .unwrap(),
+        _ => img
+            .write_to(&mut std::io::Cursor::new(&mut out), format)
+            .unwrap(),
     }
     out
 }
@@ -60,10 +70,15 @@ fn encode(img: &RgbImage, format: ImageFormat, quality: u8) -> Vec<u8> {
 #[test]
 fn test_ac1_duplicate_unreadable_file() {
     let caps = Arc::new(LogCaps::default());
-    let out = DuplicatePlugin::new().process(doc("/nonexistent/a.jpg"), &ctx(&caps, &[])).unwrap();
+    let out = DuplicatePlugin::new()
+        .process(doc("/nonexistent/a.jpg"), &ctx(&caps, &[]))
+        .unwrap();
     assert!(out.duplicate.is_none());
     assert!(out.file.sha256.is_none());
-    assert!(caps.warnings().iter().any(|w| w.starts_with("duplicate: cannot read '/nonexistent/a.jpg'")));
+    assert!(caps
+        .warnings()
+        .iter()
+        .any(|w| w.starts_with("duplicate: cannot read '/nonexistent/a.jpg'")));
     assert!(caps.kv.lock().unwrap().is_empty(), "nothing indexed");
 }
 
@@ -76,7 +91,9 @@ fn test_ac2_sha256_and_dhash() {
     let path = write_file(&dir, "a.jpg", &jpeg_hi);
 
     let caps = Arc::new(LogCaps::default());
-    let out = DuplicatePlugin::new().process(doc(&path), &ctx(&caps, &[])).unwrap();
+    let out = DuplicatePlugin::new()
+        .process(doc(&path), &ctx(&caps, &[]))
+        .unwrap();
     let dup = out.duplicate.unwrap();
     let expected_sha = format!("{:x}", Sha256::digest(&jpeg_hi));
     assert_eq!(dup.sha256, expected_sha);
@@ -92,7 +109,11 @@ fn test_ac2_sha256_and_dhash() {
         assert!(d <= 4, "{}: Hamming distance {} > 4", name, d);
     }
     let other = image::imageops::flip_horizontal(&img);
-    let d = hamming_distance(&reference, &compute_dhash(&encode(&other, ImageFormat::Jpeg, 95)).unwrap()).unwrap();
+    let d = hamming_distance(
+        &reference,
+        &compute_dhash(&encode(&other, ImageFormat::Jpeg, 95)).unwrap(),
+    )
+    .unwrap();
     assert!(d >= 16, "different motif only {} bits apart", d);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -104,10 +125,22 @@ fn test_ac2_undecodable_image_has_no_phash() {
     let bytes: Vec<u8> = (0..2048u32).map(|i| (i * 7919 % 251) as u8).collect();
     let path = write_file(&dir, "blob.heic", &bytes);
     let caps = Arc::new(LogCaps::default());
-    let dup = DuplicatePlugin::new().process(doc(&path), &ctx(&caps, &[])).unwrap().duplicate.unwrap();
+    let dup = DuplicatePlugin::new()
+        .process(doc(&path), &ctx(&caps, &[]))
+        .unwrap()
+        .duplicate
+        .unwrap();
     assert_eq!(dup.sha256, format!("{:x}", Sha256::digest(&bytes)));
     assert!(dup.phash.is_none());
-    assert!(!caps.kv.lock().unwrap().keys().any(|k| k.starts_with("phash")), "no perceptual index entry");
+    assert!(
+        !caps
+            .kv
+            .lock()
+            .unwrap()
+            .keys()
+            .any(|k| k.starts_with("phash")),
+        "no perceptual index entry"
+    );
     let json = serde_json::to_value(&dup).unwrap();
     assert!(json.get("phash").is_none(), "None is not serialized");
     let _ = std::fs::remove_dir_all(&dir);
@@ -115,7 +148,11 @@ fn test_ac2_undecodable_image_has_no_phash() {
 
 fn weather_doc(with_time: bool) -> UnifiedDocument {
     let mut d = doc("/media/photo.jpg");
-    d.location = Some(LocationInfo { latitude: Some(52.52), longitude: Some(13.40), ..Default::default() });
+    d.location = Some(LocationInfo {
+        latitude: Some(52.52),
+        longitude: Some(13.40),
+        ..Default::default()
+    });
     if with_time {
         d.timeline = Some(TimelineInfo {
             taken_at: Some(Utc.with_ymd_and_hms(2025, 7, 1, 12, 0, 0).unwrap()),
@@ -130,13 +167,27 @@ fn weather_doc(with_time: bool) -> UnifiedDocument {
 // no-synthetic-derivatives AC-3: without measured data weather stays None, nothing is cached and a warning is logged
 #[test]
 fn test_ac3_weather_without_measurement() {
-    for (body, reason) in [(None, "http"), (Some("not json".to_string()), "unreadable response")] {
-        let caps = Arc::new(LogCaps { http_body: body, ..Default::default() });
-        let out = WeatherEnrichPlugin::new().process(weather_doc(true), &ctx(&caps, &[])).unwrap();
+    for (body, reason) in [
+        (None, "http"),
+        (Some("not json".to_string()), "unreadable response"),
+    ] {
+        let caps = Arc::new(LogCaps {
+            http_body: body,
+            ..Default::default()
+        });
+        let out = WeatherEnrichPlugin::new()
+            .process(weather_doc(true), &ctx(&caps, &[]))
+            .unwrap();
         assert!(out.weather.is_none(), "{}", reason);
-        assert!(caps.kv.lock().unwrap().is_empty(), "{}: nothing cached", reason);
         assert!(
-            caps.warnings().iter().any(|w| w.starts_with("weather-enrich: no measured weather for '/media/photo.jpg'") && w.contains(reason)),
+            caps.kv.lock().unwrap().is_empty(),
+            "{}: nothing cached",
+            reason
+        );
+        assert!(
+            caps.warnings().iter().any(|w| w
+                .starts_with("weather-enrich: no measured weather for '/media/photo.jpg'")
+                && w.contains(reason)),
             "{}: {:?}",
             reason,
             caps.warnings()
@@ -147,13 +198,21 @@ fn test_ac3_weather_without_measurement() {
 // no-synthetic-derivatives AC-3: without a capture time nothing is queried and weather stays None
 #[test]
 fn test_ac3_weather_without_capture_time() {
-    let caps = Arc::new(LogCaps { http_body: Some("{}".to_string()), ..Default::default() });
-    let out = WeatherEnrichPlugin::new().process(weather_doc(false), &ctx(&caps, &[])).unwrap();
+    let caps = Arc::new(LogCaps {
+        http_body: Some("{}".to_string()),
+        ..Default::default()
+    });
+    let out = WeatherEnrichPlugin::new()
+        .process(weather_doc(false), &ctx(&caps, &[]))
+        .unwrap();
     assert!(out.weather.is_none());
-    assert!(caps.http_urls.lock().unwrap().is_empty(), "no request without capture time");
-    assert!(caps
-        .warnings()
-        .contains(&"weather-enrich: no capture time for '/media/photo.jpg'; weather not queried".to_string()));
+    assert!(
+        caps.http_urls.lock().unwrap().is_empty(),
+        "no request without capture time"
+    );
+    assert!(caps.warnings().contains(
+        &"weather-enrich: no capture time for '/media/photo.jpg'; weather not queried".to_string()
+    ));
 }
 
 // no-synthetic-derivatives AC-4: the setting offline_fallback is ignored with a "not supported" warning
@@ -161,7 +220,10 @@ fn test_ac3_weather_without_capture_time() {
 fn test_ac4_offline_fallback_not_supported() {
     let caps = Arc::new(LogCaps::default());
     let out = WeatherEnrichPlugin::new()
-        .process(weather_doc(true), &ctx(&caps, &[("offline_fallback", "true")]))
+        .process(
+            weather_doc(true),
+            &ctx(&caps, &[("offline_fallback", "true")]),
+        )
         .unwrap();
     assert!(out.weather.is_none(), "no estimate even if requested");
     assert!(caps.warnings().contains(
@@ -202,20 +264,38 @@ fn test_ac5_thumbnails_are_real_files() {
         ..Default::default()
     });
     let caps = Arc::new(LogCaps::default());
-    let thumbs = plugin.process(doc(&path), &ctx(&caps, &[])).unwrap().thumbnails;
+    let thumbs = plugin
+        .process(doc(&path), &ctx(&caps, &[]))
+        .unwrap()
+        .thumbnails;
 
     assert_eq!(thumbs.len(), 3);
     for t in &thumbs {
         let bytes = std::fs::read(&t.path).unwrap_or_else(|_| panic!("{} missing", t.path));
         assert_eq!(image::guess_format(&bytes).unwrap(), ImageFormat::Jpeg);
         let img = image::load_from_memory(&bytes).unwrap();
-        assert_eq!((img.width(), img.height()), (t.width, t.height), "{}", t.size_label);
+        assert_eq!(
+            (img.width(), img.height()),
+            (t.width, t.height),
+            "{}",
+            t.size_label
+        );
     }
     // Displayed size is 200x300 (portrait after orientation 6).
     assert_eq!(thumbs[0].height, 128);
-    assert!((85..=86).contains(&thumbs[0].width), "128px: {}x{}", thumbs[0].width, thumbs[0].height);
+    assert!(
+        (85..=86).contains(&thumbs[0].width),
+        "128px: {}x{}",
+        thumbs[0].width,
+        thumbs[0].height
+    );
     for t in &thumbs[1..] {
-        assert_eq!((t.width, t.height), (200, 300), "{} is not upscaled", t.size_label);
+        assert_eq!(
+            (t.width, t.height),
+            (200, 300),
+            "{} is not upscaled",
+            t.size_label
+        );
     }
     assert!(caps.warnings().is_empty(), "{:?}", caps.warnings());
     let _ = std::fs::remove_dir_all(&dir);
@@ -239,11 +319,19 @@ fn test_ac6_thumbnail_failures() {
         (&valid, true, "cannot write"),
     ];
     for (path, deny_write, expect) in cases {
-        let caps = Arc::new(LogCaps { deny_write, ..Default::default() });
-        let thumbs = plugin.process(doc(path), &ctx(&caps, &[])).unwrap().thumbnails;
+        let caps = Arc::new(LogCaps {
+            deny_write,
+            ..Default::default()
+        });
+        let thumbs = plugin
+            .process(doc(path), &ctx(&caps, &[]))
+            .unwrap()
+            .thumbnails;
         assert!(thumbs.is_empty(), "{}", expect);
         assert!(
-            caps.warnings().iter().any(|w| w.starts_with("thumbnail:") && w.contains(expect)),
+            caps.warnings()
+                .iter()
+                .any(|w| w.starts_with("thumbnail:") && w.contains(expect)),
             "{}: {:?}",
             expect,
             caps.warnings()

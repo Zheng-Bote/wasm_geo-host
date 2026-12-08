@@ -80,11 +80,16 @@ impl PluginSettings for ThumbnailSettings {
     fn from_reader(base: &Self, r: &mut SettingsReader<'_>) -> Self {
         Self {
             variants: r.list_u32("variants", 16..=8192, &base.variants),
-            max_dimension: r.opt_u32("max_dimension", &[], 16..=8192).or(base.max_dimension),
+            max_dimension: r
+                .opt_u32("max_dimension", &[], 16..=8192)
+                .or(base.max_dimension),
             format: r.choice(
                 "format",
                 &[],
-                &[(&["avif"], ThumbnailFormat::Avif), (&["jpeg", "jpg"], ThumbnailFormat::Jpeg)],
+                &[
+                    (&["avif"], ThumbnailFormat::Avif),
+                    (&["jpeg", "jpg"], ThumbnailFormat::Jpeg),
+                ],
                 &[],
                 base.format,
             ),
@@ -100,7 +105,12 @@ impl ThumbnailSettings {
     pub fn effective_sizes(&self) -> Vec<u32> {
         match self.max_dimension {
             Some(max) => {
-                let sizes: Vec<u32> = self.variants.iter().copied().filter(|v| *v <= max).collect();
+                let sizes: Vec<u32> = self
+                    .variants
+                    .iter()
+                    .copied()
+                    .filter(|v| *v <= max)
+                    .collect();
                 if sizes.is_empty() {
                     vec![max]
                 } else {
@@ -217,21 +227,30 @@ impl Plugin for ThumbnailPlugin {
         env!("CARGO_PKG_VERSION")
     }
 
-    fn process(&self, mut doc: UnifiedDocument, ctx: &PluginContext) -> PluginResult<UnifiedDocument> {
+    fn process(
+        &self,
+        mut doc: UnifiedDocument,
+        ctx: &PluginContext,
+    ) -> PluginResult<UnifiedDocument> {
         // Cache key from the original path. Pixels: the redacted image if faces were redacted,
         // otherwise the working image (ADR 0011); none if redaction failed (ADR 0012, fail closed).
         let path = doc.file.path.clone();
         let warn = |msg: String| ctx.capabilities.log("warn", &format!("thumbnail: {}", msg));
         let Some(source) = flagme_sdk::display_source(&doc).map(str::to_string) else {
             let privacy = doc.privacy.as_ref();
-            let faces = privacy.and_then(|p| p.face_redaction) == Some(flagme_sdk::FaceRedaction::Failed);
-            let plates = privacy.and_then(|p| p.plate_redaction) == Some(flagme_sdk::PlateRedaction::Failed);
+            let faces =
+                privacy.and_then(|p| p.face_redaction) == Some(flagme_sdk::FaceRedaction::Failed);
+            let plates =
+                privacy.and_then(|p| p.plate_redaction) == Some(flagme_sdk::PlateRedaction::Failed);
             let what = match (faces, plates) {
                 (true, true) => "faces and licence plates",
                 (false, true) => "licence plates",
                 _ => "faces",
             };
-            warn(format!("'{}': {} could not be redacted; no thumbnails (ADR 0012, ADR 0015)", path, what));
+            warn(format!(
+                "'{}': {} could not be redacted; no thumbnails (ADR 0012, ADR 0015)",
+                path, what
+            ));
             doc.thumbnails = Vec::new();
             return Ok(doc);
         };
@@ -253,19 +272,32 @@ impl Plugin for ThumbnailPlugin {
 
         let settings = self.settings.get_or_parse(ctx);
         let format = settings.format;
-        let quality = settings.quality.map(|q| q as u8).unwrap_or(format.default_quality());
+        let quality = settings
+            .quality
+            .map(|q| q as u8)
+            .unwrap_or(format.default_quality());
         let sizes = settings.effective_sizes();
         let labels = size_labels(&sizes);
-        ctx.capabilities.log("info", &format!("Generating thumbnails for '{}'", path));
+        ctx.capabilities
+            .log("info", &format!("Generating thumbnails for '{}'", path));
 
         let mut entries = Vec::new();
         for (label, size) in labels.into_iter().zip(sizes) {
             let cache_key = self.calculate_cache_key(&path, size);
-            let thumb_path = format!("{}/{}_{}.{}", settings.output_dir, cache_key, size, format.extension());
+            let thumb_path = format!(
+                "{}/{}_{}.{}",
+                settings.output_dir,
+                cache_key,
+                size,
+                format.extension()
+            );
             let (encoded, width, height) = match render_thumbnail(&img, size, format, quality) {
                 Ok(r) => r,
                 Err(e) => {
-                    warn(format!("cannot encode {}px thumbnail of '{}': {}", size, path, e));
+                    warn(format!(
+                        "cannot encode {}px thumbnail of '{}': {}",
+                        size, path, e
+                    ));
                     continue;
                 }
             };

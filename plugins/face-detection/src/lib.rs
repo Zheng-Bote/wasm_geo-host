@@ -83,14 +83,27 @@ impl Plugin for FaceDetectionPlugin {
         env!("CARGO_PKG_VERSION")
     }
 
-    fn process(&self, mut doc: UnifiedDocument, ctx: &PluginContext) -> PluginResult<UnifiedDocument> {
+    fn process(
+        &self,
+        mut doc: UnifiedDocument,
+        ctx: &PluginContext,
+    ) -> PluginResult<UnifiedDocument> {
         let settings = self.settings.get_or_parse(ctx);
-        let warn = |msg: String| ctx.capabilities.log("warn", &format!("face-detection: {}", msg));
+        let warn = |msg: String| {
+            ctx.capabilities
+                .log("warn", &format!("face-detection: {}", msg))
+        };
 
         let Some(detector) = self.detector.as_deref() else {
             match &self.unavailable {
-                Some(e) => warn(format!("built-in detector unavailable: {}; '{}' not processed", e, doc.file.path)),
-                None => warn(format!("no face detector available (ADR 0002); '{}' not processed", doc.file.path)),
+                Some(e) => warn(format!(
+                    "built-in detector unavailable: {}; '{}' not processed",
+                    e, doc.file.path
+                )),
+                None => warn(format!(
+                    "no face detector available (ADR 0002); '{}' not processed",
+                    doc.file.path
+                )),
             }
             return Ok(doc);
         };
@@ -105,7 +118,11 @@ impl Plugin for FaceDetectionPlugin {
         };
         ctx.capabilities.log(
             "info",
-            &format!("Running face detector '{}' on '{}'", detector.model_name(), source),
+            &format!(
+                "Running face detector '{}' on '{}'",
+                detector.model_name(),
+                source
+            ),
         );
         match detector.detect(&bytes) {
             Ok(mut faces) => {
@@ -117,7 +134,12 @@ impl Plugin for FaceDetectionPlugin {
                     detection_model: detector.model_name().to_string(),
                 });
             }
-            Err(e) => warn(format!("detector '{}' failed on '{}': {}", detector.model_name(), source, e)),
+            Err(e) => warn(format!(
+                "detector '{}' failed on '{}': {}",
+                detector.model_name(),
+                source,
+                e
+            )),
         }
         Ok(doc)
     }

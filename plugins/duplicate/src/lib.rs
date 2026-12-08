@@ -129,7 +129,10 @@ impl Plugin for DuplicatePlugin {
                 Err(e) => {
                     ctx.capabilities.log(
                         "warn",
-                        &format!("duplicate: cannot read working image '{}': {}; using the original", source, e),
+                        &format!(
+                            "duplicate: cannot read working image '{}': {}; using the original",
+                            source, e
+                        ),
                     );
                     None
                 }

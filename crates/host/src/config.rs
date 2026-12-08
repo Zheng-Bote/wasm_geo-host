@@ -42,7 +42,9 @@ pub struct WatchSettings {
 
 impl Default for WatchSettings {
     fn default() -> Self {
-        Self { settle_ms: DEFAULT_SETTLE_MS }
+        Self {
+            settle_ms: DEFAULT_SETTLE_MS,
+        }
     }
 }
 
@@ -135,7 +137,10 @@ impl Default for AppConfig {
                 capabilities: vec!["filesystem".to_string()],
                 settings: HashMap::new(),
                 resource_limits: HashMap::from([
-                    ("max_memory_bytes".to_string(), serde_json::Value::from(1_073_741_824u64)),
+                    (
+                        "max_memory_bytes".to_string(),
+                        serde_json::Value::from(1_073_741_824u64),
+                    ),
                     ("timeout_ms".to_string(), serde_json::Value::from(30_000u64)),
                 ]),
             },
@@ -179,7 +184,10 @@ impl Default for AppConfig {
                 capabilities: vec!["filesystem".to_string()],
                 settings: HashMap::new(),
                 resource_limits: HashMap::from([
-                    ("max_memory_bytes".to_string(), serde_json::Value::from(536_870_912u64)),
+                    (
+                        "max_memory_bytes".to_string(),
+                        serde_json::Value::from(536_870_912u64),
+                    ),
                     ("timeout_ms".to_string(), serde_json::Value::from(30_000u64)),
                 ]),
             },
@@ -222,7 +230,10 @@ impl Default for AppConfig {
                 path: None,
                 capabilities: vec!["filesystem".to_string()],
                 settings: HashMap::new(),
-                resource_limits: HashMap::from([("timeout_ms".to_string(), serde_json::Value::from(30_000u64))]),
+                resource_limits: HashMap::from([(
+                    "timeout_ms".to_string(),
+                    serde_json::Value::from(30_000u64),
+                )]),
             },
         );
         plugins.insert(
@@ -293,9 +304,12 @@ impl AppConfig {
             self.plugins["privacy-redact"]
                 .settings
                 .get(key)
-                .map_or(true, |v| flagme_sdk::settings::parse_bool(v).unwrap_or(true))
+                .map_or(true, |v| {
+                    flagme_sdk::settings::parse_bool(v).unwrap_or(true)
+                })
         };
-        let (redact_faces, redact_plates) = (setting_on("redact_faces"), setting_on("redact_plates"));
+        let (redact_faces, redact_plates) =
+            (setting_on("redact_faces"), setting_on("redact_plates"));
         if redact_faces {
             match enabled_at("face-detection") {
                 Some(face) if face < redact => {}
@@ -341,7 +355,8 @@ impl AppConfig {
 
     /// Directory of the component cache, or `None` if `component_cache` is off.
     pub fn component_cache_dir(&self) -> Option<std::path::PathBuf> {
-        self.component_cache.then(|| std::path::PathBuf::from(&self.component_cache_dir))
+        self.component_cache
+            .then(|| std::path::PathBuf::from(&self.component_cache_dir))
     }
 
     /// Effective limits of plugin `name`: each field of `plugins.<name>.resource_limits` that is
@@ -361,7 +376,10 @@ impl AppConfig {
                 "max_memory_bytes" => &mut limits.max_memory_bytes,
                 "timeout_ms" => &mut limits.timeout_ms,
                 _ => {
-                    warnings.push(format!("plugin '{}': unknown resource_limits key '{}'; ignored", name, key));
+                    warnings.push(format!(
+                        "plugin '{}': unknown resource_limits key '{}'; ignored",
+                        name, key
+                    ));
                     continue;
                 }
             };
@@ -386,7 +404,8 @@ impl AppConfig {
     pub fn component_path(&self, name: &str) -> std::path::PathBuf {
         match self.plugins.get(name).and_then(|p| p.path.as_deref()) {
             Some(path) => std::path::PathBuf::from(path),
-            None => Path::new(&self.plugin_dir).join(format!("flagme_plugin_{}.wasm", name.replace('-', "_"))),
+            None => Path::new(&self.plugin_dir)
+                .join(format!("flagme_plugin_{}.wasm", name.replace('-', "_"))),
         }
     }
 
@@ -542,13 +561,15 @@ impl AppConfig {
                 Section::Plugins => {
                     if indent == 2 && trimmed.ends_with(':') {
                         let pname = trimmed.trim_end_matches(':').trim().to_string();
-                        cfg.plugins.entry(pname.clone()).or_insert_with(|| PluginConfig {
-                            enabled: true,
-                            path: None,
-                            capabilities: Vec::new(),
-                            settings: HashMap::new(),
-                            resource_limits: HashMap::new(),
-                        });
+                        cfg.plugins
+                            .entry(pname.clone())
+                            .or_insert_with(|| PluginConfig {
+                                enabled: true,
+                                path: None,
+                                capabilities: Vec::new(),
+                                settings: HashMap::new(),
+                                resource_limits: HashMap::new(),
+                            });
                         current_plugin = Some(pname);
                         in_capabilities = false;
                         in_settings = false;
@@ -612,7 +633,8 @@ impl AppConfig {
                                     let lk = clean_yaml_scalar(lk);
                                     let lv = clean_yaml_scalar(lv);
                                     if let Some(pcfg) = cfg.plugins.get_mut(pname) {
-                                        pcfg.resource_limits.insert(lk, serde_json::Value::String(lv));
+                                        pcfg.resource_limits
+                                            .insert(lk, serde_json::Value::String(lv));
                                     }
                                 }
                             } else if in_settings {
@@ -662,7 +684,10 @@ fn strip_comment(line: &str) -> &str {
                     return &line[..idx];
                 }
                 if (c == '"' || c == '\'')
-                    && matches!(prev_significant, None | Some(':') | Some('-') | Some('[') | Some(','))
+                    && matches!(
+                        prev_significant,
+                        None | Some(':') | Some('-') | Some('[') | Some(',')
+                    )
                 {
                     quote = Some(c);
                 }

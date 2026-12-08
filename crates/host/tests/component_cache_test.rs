@@ -26,7 +26,9 @@ fn config(plugins: &[&str], cache_dir: Option<&Path>) -> AppConfig {
 /// All regular files below `dir` (empty if `dir` does not exist).
 fn files_below(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    let Ok(entries) = std::fs::read_dir(dir) else { return out };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
@@ -50,12 +52,21 @@ fn test_ac1_second_start_hits_cache() {
     let plugins = ["metadata", "countryflag", "timeline"];
 
     let first = PluginRuntime::new(config(&plugins, Some(&cache))).expect("first start");
-    assert_eq!(first.component_cache_stats(), Some(CacheStats { hits: 0, misses: 3 }));
-    assert!(!files_below(&cache.join("modules")).is_empty(), "no cache entries written");
+    assert_eq!(
+        first.component_cache_stats(),
+        Some(CacheStats { hits: 0, misses: 3 })
+    );
+    assert!(
+        !files_below(&cache.join("modules")).is_empty(),
+        "no cache entries written"
+    );
     drop(first);
 
     let second = PluginRuntime::new(config(&plugins, Some(&cache))).expect("second start");
-    assert_eq!(second.component_cache_stats(), Some(CacheStats { hits: 3, misses: 0 }));
+    assert_eq!(
+        second.component_cache_stats(),
+        Some(CacheStats { hits: 3, misses: 0 })
+    );
     let mut loaded = second.registered_plugin_names();
     loaded.sort();
     assert_eq!(loaded, vec!["countryflag", "metadata", "timeline"]);
@@ -74,21 +85,37 @@ fn test_ac2_changed_component_recompiled() {
     let engine = ComponentEngine::new(Some(&cache)).unwrap();
     let pre = engine.load(&file).unwrap();
     assert_eq!(engine.component_identity(&pre, &limits).unwrap().0, "probe");
-    assert_eq!(engine.cache_stats(), Some(CacheStats { hits: 0, misses: 1 }));
+    assert_eq!(
+        engine.cache_stats(),
+        Some(CacheStats { hits: 0, misses: 1 })
+    );
     drop(engine);
 
     // Same path, different component.
-    std::fs::copy(common::components_dir().join("flagme_plugin_countryflag.wasm"), &file).unwrap();
+    std::fs::copy(
+        common::components_dir().join("flagme_plugin_countryflag.wasm"),
+        &file,
+    )
+    .unwrap();
     let engine = ComponentEngine::new(Some(&cache)).unwrap();
     let pre = engine.load(&file).unwrap();
-    assert_eq!(engine.component_identity(&pre, &limits).unwrap().0, "countryflag");
-    assert_eq!(engine.cache_stats(), Some(CacheStats { hits: 0, misses: 1 }));
+    assert_eq!(
+        engine.component_identity(&pre, &limits).unwrap().0,
+        "countryflag"
+    );
+    assert_eq!(
+        engine.cache_stats(),
+        Some(CacheStats { hits: 0, misses: 1 })
+    );
 
     // The original component is still served from its own entry.
     std::fs::copy(common::probe_component(), &file).unwrap();
     let pre = engine.load(&file).unwrap();
     assert_eq!(engine.component_identity(&pre, &limits).unwrap().0, "probe");
-    assert_eq!(engine.cache_stats(), Some(CacheStats { hits: 1, misses: 1 }));
+    assert_eq!(
+        engine.cache_stats(),
+        Some(CacheStats { hits: 1, misses: 1 })
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -106,11 +133,18 @@ fn run_pipeline(rt: &PluginRuntime, plugins: &[&str], file: &str) -> serde_json:
         },
     );
     for name in plugins {
-        doc = rt.execute_plugin(name, doc).unwrap_or_else(|e| panic!("{}: {}", name, e));
+        doc = rt
+            .execute_plugin(name, doc)
+            .unwrap_or_else(|e| panic!("{}: {}", name, e));
     }
     let mut value = serde_json::to_value(&doc).unwrap();
-    let imported_at = value["timeline"].as_object_mut().and_then(|t| t.remove("imported_at"));
-    assert!(imported_at.is_some_and(|v| v.is_string()), "timeline.imported_at missing");
+    let imported_at = value["timeline"]
+        .as_object_mut()
+        .and_then(|t| t.remove("imported_at"));
+    assert!(
+        imported_at.is_some_and(|v| v.is_string()),
+        "timeline.imported_at missing"
+    );
     value
 }
 
@@ -119,7 +153,11 @@ fn run_pipeline(rt: &PluginRuntime, plugins: &[&str], file: &str) -> serde_json:
 fn test_ac3_same_result_with_and_without_cache() {
     let dir = common::temp_dir("cache_ac3");
     let cache = dir.join("cc");
-    let file = common::write_file(&dir, "photo.jpg", &common::jpeg_with_exif("Canon", "EOS R5", Some((48.137, 11.575))));
+    let file = common::write_file(
+        &dir,
+        "photo.jpg",
+        &common::jpeg_with_exif("Canon", "EOS R5", Some((48.137, 11.575))),
+    );
     let plugins = ["metadata", "countryflag", "timeline"];
 
     let uncached = PluginRuntime::new(config(&plugins, None)).unwrap();
@@ -132,7 +170,10 @@ fn test_ac3_same_result_with_and_without_cache() {
     drop(filling);
 
     let cached = PluginRuntime::new(config(&plugins, Some(&cache))).unwrap();
-    assert_eq!(cached.component_cache_stats(), Some(CacheStats { hits: 3, misses: 0 }));
+    assert_eq!(
+        cached.component_cache_stats(),
+        Some(CacheStats { hits: 3, misses: 0 })
+    );
     assert_eq!(run_pipeline(&cached, &plugins, &file), expected);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -198,7 +239,11 @@ fn test_ac6_unsafe_dir_falls_back() {
             .unwrap_or_else(|e| panic!("start failed for {}: {}", cache.display(), e));
         assert_eq!(rt.component_cache_stats(), None, "{}", cache.display());
         assert_eq!(rt.registered_plugin_names(), vec!["countryflag"]);
-        assert!(files_below(watched).is_empty(), "{} was written", watched.display());
+        assert!(
+            files_below(watched).is_empty(),
+            "{} was written",
+            watched.display()
+        );
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -235,7 +280,11 @@ fn test_ac6_warning_on_stderr() {
         .unwrap_or_else(|| panic!("warning missing on stderr:\n{}", stderr));
     assert!(line.contains("WARN"), "{}", line);
     assert!(line.contains(&cache.display().to_string()), "{}", line);
-    assert!(line.contains("writable by group or others (mode 777)"), "{}", line);
+    assert!(
+        line.contains("writable by group or others (mode 777)"),
+        "{}",
+        line
+    );
     assert!(files_below(&cache).is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -246,7 +295,10 @@ fn test_ac7_config_keys() {
     let defaults = AppConfig::load_from_str("database_path: \"x.db\"\n").unwrap();
     assert!(defaults.component_cache);
     assert_eq!(defaults.component_cache_dir, "cache/components");
-    assert_eq!(defaults.component_cache_dir(), Some(PathBuf::from("cache/components")));
+    assert_eq!(
+        defaults.component_cache_dir(),
+        Some(PathBuf::from("cache/components"))
+    );
     let json_defaults = AppConfig::load_from_str("{}").unwrap();
     assert!(json_defaults.component_cache);
     assert_eq!(json_defaults.component_cache_dir, "cache/components");
@@ -260,20 +312,29 @@ fn test_ac7_config_keys() {
     assert_eq!(yaml.component_cache_dir(), None);
     assert_eq!(yaml.plugin_dir, "p");
 
-    let on = AppConfig::load_from_str("component_cache: true\ncomponent_cache_dir: other\n").unwrap();
+    let on =
+        AppConfig::load_from_str("component_cache: true\ncomponent_cache_dir: other\n").unwrap();
     assert_eq!(on.component_cache_dir(), Some(PathBuf::from("other")));
 
     let invalid = AppConfig::load_from_str("component_cache: maybe\n").unwrap();
-    assert!(invalid.component_cache, "an invalid value keeps the default");
+    assert!(
+        invalid.component_cache,
+        "an invalid value keeps the default"
+    );
 
-    let json = AppConfig::load_from_str(r#"{"component_cache": false, "component_cache_dir": "/c"}"#).unwrap();
+    let json =
+        AppConfig::load_from_str(r#"{"component_cache": false, "component_cache_dir": "/c"}"#)
+            .unwrap();
     assert!(!json.component_cache);
     assert_eq!(json.component_cache_dir, "/c");
 }
 
 /// Rust sources below `dir`.
 fn rust_sources(dir: &Path) -> Vec<PathBuf> {
-    files_below(dir).into_iter().filter(|p| p.extension().is_some_and(|e| e == "rs")).collect()
+    files_below(dir)
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "rs"))
+        .collect()
 }
 
 // component-cache AC-8: the host code contains no unsafe and never calls Component::deserialize or deserialize_file
@@ -287,7 +348,9 @@ fn test_ac8_no_unsafe_no_deserialize() {
         for (no, line) in text.lines().enumerate() {
             let code = line.split("//").next().unwrap_or("");
             assert!(
-                !code.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == "unsafe"),
+                !code
+                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                    .any(|w| w == "unsafe"),
                 "{}:{}: unsafe",
                 path.display(),
                 no + 1

@@ -34,7 +34,13 @@ fn read_request(stream: &mut impl Read) -> (String, String) {
 }
 
 fn respond(stream: &mut TcpStream, status: &str, headers: &str, body: &[u8]) {
-    let _ = write!(stream, "HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n{}\r\n", status, body.len(), headers);
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n{}\r\n",
+        status,
+        body.len(),
+        headers
+    );
     let _ = stream.write_all(body);
 }
 
@@ -53,13 +59,21 @@ fn serve() -> String {
                 match path.as_str() {
                     "/ok" => respond(&mut stream, "200 OK", "", b"real body"),
                     "/missing" => respond(&mut stream, "404 Not Found", "", b"no such page"),
-                    "/broken" => respond(&mut stream, "500 Internal Server Error", "", b"server error"),
+                    "/broken" => respond(
+                        &mut stream,
+                        "500 Internal Server Error",
+                        "",
+                        b"server error",
+                    ),
                     "/empty" => respond(&mut stream, "200 OK", "", b""),
                     "/binary" => respond(&mut stream, "200 OK", "", &[0xff, 0xfe, 0x00, 0x41]),
                     "/exact" => respond(&mut stream, "200 OK", "", &vec![b'a'; limit]),
                     "/over" => respond(&mut stream, "200 OK", "", &vec![b'a'; limit + 1]),
                     "/endless" => {
-                        let _ = write!(stream, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+                        );
                         let chunk = [b'x'; 16 * 1024];
                         loop {
                             if write!(stream, "{:x}\r\n", chunk.len()).is_err()
@@ -70,7 +84,12 @@ fn serve() -> String {
                             }
                         }
                     }
-                    "/ftp" => respond(&mut stream, "302 Found", "Location: ftp://127.0.0.1/file\r\n", b""),
+                    "/ftp" => respond(
+                        &mut stream,
+                        "302 Found",
+                        "Location: ftp://127.0.0.1/file\r\n",
+                        b"",
+                    ),
                     "/agent" => respond(&mut stream, "200 OK", "", agent.as_bytes()),
                     "/hang" => std::thread::sleep(Duration::from_secs(10)),
                     p if p.starts_with("/r/") => {
@@ -78,7 +97,12 @@ fn serve() -> String {
                         if n == 0 {
                             respond(&mut stream, "200 OK", "", b"arrived");
                         } else {
-                            respond(&mut stream, "302 Found", &format!("Location: /r/{}\r\n", n - 1), b"");
+                            respond(
+                                &mut stream,
+                                "302 Found",
+                                &format!("Location: /r/{}\r\n", n - 1),
+                                b"",
+                            );
                         }
                     }
                     _ => respond(&mut stream, "404 Not Found", "", b"?"),
@@ -102,7 +126,11 @@ fn test_ac1_no_curl_in_host() {
     let src = common::repo_root().join("crates/host/src");
     for entry in std::fs::read_dir(&src).unwrap().flatten() {
         let text = std::fs::read_to_string(entry.path()).unwrap();
-        assert!(!text.contains("Command::new(\"curl\")"), "{} starts curl", entry.path().display());
+        assert!(
+            !text.contains("Command::new(\"curl\")"),
+            "{} starts curl",
+            entry.path().display()
+        );
     }
 }
 
@@ -110,7 +138,10 @@ fn test_ac1_no_curl_in_host() {
 #[test]
 fn test_ac2_error_contract() {
     let base = serve();
-    assert_eq!(manager().http_get(&format!("{}/ok", base)).unwrap(), "real body");
+    assert_eq!(
+        manager().http_get(&format!("{}/ok", base)).unwrap(),
+        "real body"
+    );
     let closed = {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let a = l.local_addr().unwrap();
@@ -135,21 +166,38 @@ fn test_ac2_error_contract() {
 #[test]
 fn test_ac3_response_size_limit() {
     let base = serve();
-    assert_eq!(manager().http_get(&format!("{}/exact", base)).unwrap().len(), HTTP_MAX_RESPONSE_BYTES as usize);
+    assert_eq!(
+        manager()
+            .http_get(&format!("{}/exact", base))
+            .unwrap()
+            .len(),
+        HTTP_MAX_RESPONSE_BYTES as usize
+    );
     let m = io_message(manager().http_get(&format!("{}/over", base)).unwrap_err());
     assert!(m.contains("response larger than 1048576 bytes"), "{}", m);
 
     let start = Instant::now();
-    let m = io_message(manager().http_get(&format!("{}/endless", base)).unwrap_err());
+    let m = io_message(
+        manager()
+            .http_get(&format!("{}/endless", base))
+            .unwrap_err(),
+    );
     assert!(m.contains("response larger than 1048576 bytes"), "{}", m);
-    assert!(start.elapsed() < Duration::from_millis(1900), "stopped by the timeout, not the limit: {:?}", start.elapsed());
+    assert!(
+        start.elapsed() < Duration::from_millis(1900),
+        "stopped by the timeout, not the limit: {:?}",
+        start.elapsed()
+    );
 }
 
 // http-client-rust AC-4: 5 redirects succeed; 6 redirects and a redirect to a non-http(s) scheme fail
 #[test]
 fn test_ac4_redirect_limit() {
     let base = serve();
-    assert_eq!(manager().http_get(&format!("{}/r/5", base)).unwrap(), "arrived");
+    assert_eq!(
+        manager().http_get(&format!("{}/r/5", base)).unwrap(),
+        "arrived"
+    );
     let m = io_message(manager().http_get(&format!("{}/r/6", base)).unwrap_err());
     assert!(m.contains("more than 5 redirects"), "{}", m);
     let m = io_message(manager().http_get(&format!("{}/ftp", base)).unwrap_err());
@@ -160,14 +208,24 @@ fn test_ac4_redirect_limit() {
 #[test]
 fn test_ac5_user_agent_and_timeout() {
     let base = serve();
-    assert_eq!(manager().http_get(&format!("{}/agent", base)).unwrap(), HTTP_USER_AGENT.to_lowercase());
-    assert_eq!(HTTP_USER_AGENT, concat!("flagme-host/", env!("CARGO_PKG_VERSION")));
+    assert_eq!(
+        manager().http_get(&format!("{}/agent", base)).unwrap(),
+        HTTP_USER_AGENT.to_lowercase()
+    );
+    assert_eq!(
+        HTTP_USER_AGENT,
+        concat!("flagme-host/", env!("CARGO_PKG_VERSION"))
+    );
 
     let start = Instant::now();
     let m = io_message(manager().http_get(&format!("{}/hang", base)).unwrap_err());
     let elapsed = start.elapsed();
     assert!(m.contains("timed out after 2 s"), "{}", m);
-    assert!(elapsed >= Duration::from_millis(1900) && elapsed <= Duration::from_secs(3), "{:?}", elapsed);
+    assert!(
+        elapsed >= Duration::from_millis(1900) && elapsed <= Duration::from_secs(3),
+        "{:?}",
+        elapsed
+    );
 }
 
 /// Local HTTPS server with a freshly generated self-signed certificate for `localhost`.
@@ -175,12 +233,14 @@ fn serve_self_signed() -> String {
     let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
     let cert = certified.cert.der().clone();
     let key = rustls::pki_types::PrivateKeyDer::Pkcs8(certified.signing_key.serialize_der().into());
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(vec![cert], key)
-        .unwrap();
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(vec![cert], key)
+    .unwrap();
     let config = Arc::new(config);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -191,7 +251,9 @@ fn serve_self_signed() -> String {
             let mut tls = rustls::StreamOwned::new(conn, tcp);
             let mut buf = [0u8; 1024];
             if tls.read(&mut buf).is_ok() {
-                let _ = tls.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsecret");
+                let _ = tls.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsecret",
+                );
             }
         }
     });
@@ -216,11 +278,25 @@ fn test_ac9_docs_without_curl_runtime() {
     let arc42 = std::fs::read_to_string(root.join("docs/arc42.md")).unwrap();
     let changelog = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
     for (name, text) in [("deployment guide", &guide), ("arc42", &arc42)] {
-        assert!(!text.contains("`curl`"), "{} still mentions curl as a runtime program", name);
+        assert!(
+            !text.contains("`curl`"),
+            "{} still mentions curl as a runtime program",
+            name
+        );
     }
-    for needle in ["ca-certificates", "HTTPS_PROXY", "NO_PROXY", "1 MiB", "5 redirects", "2 s"] {
+    for needle in [
+        "ca-certificates",
+        "HTTPS_PROXY",
+        "NO_PROXY",
+        "1 MiB",
+        "5 redirects",
+        "2 s",
+    ] {
         assert!(guide.contains(needle), "deployment guide lacks {}", needle);
     }
     assert!(arc42.contains("ureq"), "arc42 lacks the HTTP client");
-    assert!(changelog.contains("ADR 0007") && changelog.contains("ureq"), "CHANGELOG lacks the change");
+    assert!(
+        changelog.contains("ADR 0007") && changelog.contains("ureq"),
+        "CHANGELOG lacks the change"
+    );
 }

@@ -19,11 +19,19 @@ impl OcrEngine for SignageEngine {
         let region = |text: &str, y: f32, confidence: f32| TextRegion {
             text: text.to_string(),
             confidence,
-            bbox: BoundingBox { x: 0.15, y, width: 0.7, height: 0.12 },
+            bbox: BoundingBox {
+                x: 0.15,
+                y,
+                width: 0.7,
+                height: 0.12,
+            },
         };
         Ok(OcrInfo {
             combined_text: "Brandenburger Tor Unter den Linden".to_string(),
-            regions: vec![region("Brandenburger Tor", 0.2, 0.96), region("Unter den Linden", 0.38, 0.92)],
+            regions: vec![
+                region("Brandenburger Tor", 0.2, 0.96),
+                region("Unter den Linden", 0.38, 0.92),
+            ],
             primary_language: Some("de".to_string()),
         })
     }
@@ -75,7 +83,11 @@ fn test_ac1_ocr_model_serialization() {
 fn test_ac2_plugin_contract_metadata() {
     let plugin = OcrTextPlugin::new();
     assert_eq!(plugin.name(), "ocr-text");
-    assert_eq!(plugin.version(), env!("CARGO_PKG_VERSION"), "all crates share the workspace version");
+    assert_eq!(
+        plugin.version(),
+        env!("CARGO_PKG_VERSION"),
+        "all crates share the workspace version"
+    );
 }
 
 // ocr-text AC-3: the plugin takes text lines with bounding boxes and confidence scores from an exchangeable OcrEngine
@@ -84,7 +96,11 @@ fn test_ac3_text_detection_and_recognition_pipeline() {
     let dir = common::temp_dir("ocr_ac3");
     let plugin = OcrTextPlugin::with_engine(Box::new(SignageEngine));
     let ctx = PluginContext::new(Arc::new(NoopCapabilities));
-    let ocr_info = plugin.process(image_doc("photo-ocr-3", &dir), &ctx).unwrap().ocr.expect("ocr result");
+    let ocr_info = plugin
+        .process(image_doc("photo-ocr-3", &dir), &ctx)
+        .unwrap()
+        .ocr
+        .expect("ocr result");
 
     assert!(!ocr_info.combined_text.is_empty());
     assert_eq!(ocr_info.regions.len(), 2);
@@ -136,9 +152,14 @@ fn test_ac4_storage_and_fts5_indexing() {
     storage.save_document(&doc).expect("Save document failed");
 
     // Retrieve via Storage::get_document
-    let loaded = storage.get_document("photo-ocr-1").expect("Photo not found");
+    let loaded = storage
+        .get_document("photo-ocr-1")
+        .expect("Photo not found");
     assert!(loaded.ocr.is_some());
-    assert_eq!(loaded.ocr.unwrap().combined_text, "Shinjuku Station South Gate");
+    assert_eq!(
+        loaded.ocr.unwrap().combined_text,
+        "Shinjuku Station South Gate"
+    );
 
     // Search via FTS5 index for OCR extracted words
     let search_results = storage.search("Shinjuku").expect("Search Shinjuku failed");
@@ -155,7 +176,9 @@ fn test_ac5_integration_signage_transcription() {
     let plugin = OcrTextPlugin::with_engine(Box::new(SignageEngine));
     let ctx = PluginContext::new(Arc::new(NoopCapabilities));
 
-    let processed = plugin.process(image_doc("photo-ocr-berlin", &dir), &ctx).expect("Plugin process failed");
+    let processed = plugin
+        .process(image_doc("photo-ocr-berlin", &dir), &ctx)
+        .expect("Plugin process failed");
     let ocr = processed.ocr.clone().expect("ocr result");
     assert!(ocr.combined_text.contains("Brandenburger Tor"));
     assert_eq!(ocr.regions[0].text, "Brandenburger Tor");

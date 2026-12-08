@@ -1,6 +1,7 @@
 use flagme_host::Storage;
 use flagme_plugin_privacy_redact::{
-    bbox_to_rect, redact_region, PixelRect, REDACTED_JPEG_QUALITY, PrivacyRedactPlugin, PrivacySettings, RedactionStyle,
+    bbox_to_rect, redact_region, PixelRect, PrivacyRedactPlugin, PrivacySettings, RedactionStyle,
+    REDACTED_JPEG_QUALITY,
 };
 use flagme_sdk::{
     HostCapabilities, NoopCapabilities, Plugin, PluginContext, PluginError, PluginResult,
@@ -30,7 +31,8 @@ fn test_ac1_privacy_model_serialization() {
     };
 
     let serialized = serde_json::to_string(&privacy).expect("Serialization failed");
-    let deserialized: PrivacyInfo = serde_json::from_str(&serialized).expect("Deserialization failed");
+    let deserialized: PrivacyInfo =
+        serde_json::from_str(&serialized).expect("Deserialization failed");
 
     assert_eq!(privacy, deserialized);
     assert_eq!(deserialized.faces_redacted_count, 3);
@@ -42,7 +44,11 @@ fn test_ac1_privacy_model_serialization() {
 fn test_ac2_plugin_contract_metadata() {
     let plugin = PrivacyRedactPlugin::new();
     assert_eq!(plugin.name(), "privacy-redact");
-    assert_eq!(plugin.version(), env!("CARGO_PKG_VERSION"), "all crates share the workspace version");
+    assert_eq!(
+        plugin.version(),
+        env!("CARGO_PKG_VERSION"),
+        "all crates share the workspace version"
+    );
 }
 
 // privacy-redact AC-3: Visual obfuscation destructively renders mosaic pixelation and blackout rectangles over input bounding boxes
@@ -51,15 +57,25 @@ fn test_ac3_visual_obfuscation_applied() {
     let dir = temp_dir("ac3");
     let src = write_source_jpeg(&dir, 128, 96);
     let ctx = PluginContext::new(Arc::new(NoopCapabilities));
-    let doc = face_doc("photo-face-redact", &src, vec![face("f1", 0.1, 0.1, 0.4, 0.4)]);
+    let doc = face_doc(
+        "photo-face-redact",
+        &src,
+        vec![face("f1", 0.1, 0.1, 0.4, 0.4)],
+    );
 
-    for (style, name) in [(RedactionStyle::Pixelate, "pixelate"), (RedactionStyle::Blackout, "blackout")] {
+    for (style, name) in [
+        (RedactionStyle::Pixelate, "pixelate"),
+        (RedactionStyle::Blackout, "blackout"),
+    ] {
         let plugin = PrivacyRedactPlugin::with_settings(redact_settings(style, &dir));
         let res = plugin.process(doc.clone(), &ctx).expect("process failed");
         let privacy = res.privacy.unwrap();
         assert!(privacy.is_redacted);
         assert_eq!(privacy.faces_redacted_count, 1);
-        assert_eq!(privacy.applied_rules, vec![format!("redacted_1_faces_via_{}", name)]);
+        assert_eq!(
+            privacy.applied_rules,
+            vec![format!("redacted_1_faces_via_{}", name)]
+        );
         let out = privacy.redacted_image_path.expect("redacted path missing");
         assert!(std::path::Path::new(&out).is_file());
     }
@@ -189,7 +205,9 @@ fn test_ac6_sqlite_privacy_persistence() {
     storage.save_document(&doc).expect("Save document failed");
 
     // Retrieve via Storage::get_document
-    let loaded = storage.get_document("photo-privacy-db").expect("Photo not found");
+    let loaded = storage
+        .get_document("photo-privacy-db")
+        .expect("Photo not found");
     assert!(loaded.privacy.is_some());
     let p = loaded.privacy.unwrap();
     assert!(p.is_redacted);
@@ -211,10 +229,19 @@ struct RecordingCaps {
 
 impl RecordingCaps {
     fn new(deny_write: bool) -> Arc<Self> {
-        Arc::new(Self { deny_write, logs: Mutex::new(Vec::new()) })
+        Arc::new(Self {
+            deny_write,
+            logs: Mutex::new(Vec::new()),
+        })
     }
     fn warnings(&self) -> Vec<String> {
-        self.logs.lock().unwrap().iter().filter(|(l, _)| l == "warn").map(|(_, m)| m.clone()).collect()
+        self.logs
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(l, _)| l == "warn")
+            .map(|(_, m)| m.clone())
+            .collect()
     }
 }
 
@@ -241,7 +268,10 @@ impl HostCapabilities for RecordingCaps {
         Ok(None)
     }
     fn log(&self, level: &str, message: &str) {
-        self.logs.lock().unwrap().push((level.to_string(), message.to_string()));
+        self.logs
+            .lock()
+            .unwrap()
+            .push((level.to_string(), message.to_string()));
     }
 }
 
@@ -265,7 +295,9 @@ fn pattern_image(w: u32, h: u32) -> RgbImage {
 
 fn encode_jpeg(img: &RgbImage) -> Vec<u8> {
     let mut out = Vec::new();
-    JpegEncoder::new_with_quality(&mut out, 95).encode_image(img).unwrap();
+    JpegEncoder::new_with_quality(&mut out, 95)
+        .encode_image(img)
+        .unwrap();
     out
 }
 
@@ -276,13 +308,20 @@ fn write_source_jpeg(dir: &PathBuf, w: u32, h: u32) -> String {
 }
 
 fn decode(path: &str) -> RgbImage {
-    image::load_from_memory(&std::fs::read(path).unwrap()).unwrap().to_rgb8()
+    image::load_from_memory(&std::fs::read(path).unwrap())
+        .unwrap()
+        .to_rgb8()
 }
 
 fn face(id: &str, x: f32, y: f32, w: f32, h: f32) -> DetectedFace {
     DetectedFace {
         id: id.to_string(),
-        bbox: BoundingBox { x, y, width: w, height: h },
+        bbox: BoundingBox {
+            x,
+            y,
+            width: w,
+            height: h,
+        },
         confidence: 0.9,
         landmarks: None,
         embedding: None,
@@ -301,7 +340,10 @@ fn face_doc(id: &str, path: &str, faces: Vec<DetectedFace>) -> UnifiedDocument {
             sha256: None,
         },
     );
-    doc.faces = Some(FacesInfo { faces, detection_model: "test".to_string() });
+    doc.faces = Some(FacesInfo {
+        faces,
+        detection_model: "test".to_string(),
+    });
     doc
 }
 
@@ -344,22 +386,54 @@ fn variance(img: &RgbImage, rect: PixelRect) -> f64 {
 fn grown(rect: PixelRect, margin: u32) -> PixelRect {
     let x = rect.x.saturating_sub(margin);
     let y = rect.y.saturating_sub(margin);
-    PixelRect { x, y, width: rect.x + rect.width + margin - x, height: rect.y + rect.height + margin - y }
+    PixelRect {
+        x,
+        y,
+        width: rect.x + rect.width + margin - x,
+        height: rect.y + rect.height + margin - y,
+    }
 }
 
 // privacy-redact AC-7: pixels inside every bbox differ from the source, pixels outside all bboxes stay unchanged (exact on the pixel buffer)
 #[test]
 fn test_ac7_redact_region_only_touches_bbox() {
     let src = pattern_image(120, 80);
-    let rect = bbox_to_rect(&BoundingBox { x: 0.25, y: 0.2, width: 0.3, height: 0.5 }, 120, 80).unwrap();
-    assert_eq!(rect, PixelRect { x: 30, y: 16, width: 36, height: 40 });
+    let rect = bbox_to_rect(
+        &BoundingBox {
+            x: 0.25,
+            y: 0.2,
+            width: 0.3,
+            height: 0.5,
+        },
+        120,
+        80,
+    )
+    .unwrap();
+    assert_eq!(
+        rect,
+        PixelRect {
+            x: 30,
+            y: 16,
+            width: 36,
+            height: 40
+        }
+    );
 
-    for style in [RedactionStyle::Pixelate, RedactionStyle::Blur, RedactionStyle::Blackout] {
+    for style in [
+        RedactionStyle::Pixelate,
+        RedactionStyle::Blur,
+        RedactionStyle::Blackout,
+    ] {
         let mut img = src.clone();
         redact_region(&mut img, rect, style, 8, 6.0);
         let inside = mean_abs_diff(&img, &src, |x, y| rect.contains(x, y));
         let outside = mean_abs_diff(&img, &src, |x, y| !rect.contains(x, y));
-        assert!(inside > 20.0, "{:?}: inside diff {} too small", style, inside);
+        assert!(
+            inside > 20.0,
+            "{:?}: inside diff {} too small",
+            style,
+            inside
+        );
         assert_eq!(outside, 0.0, "{:?}: pixels outside the bbox changed", style);
     }
 }
@@ -369,12 +443,21 @@ fn test_ac7_redact_region_only_touches_bbox() {
 fn test_ac7_plugin_redacts_all_bboxes_only() {
     let dir = temp_dir("ac7");
     let src_path = write_source_jpeg(&dir, 160, 120);
-    let faces = vec![face("a", 0.05, 0.1, 0.25, 0.3), face("b", 0.6, 0.5, 0.3, 0.4)];
-    let rects: Vec<PixelRect> = faces.iter().map(|f| bbox_to_rect(&f.bbox, 160, 120).unwrap()).collect();
+    let faces = vec![
+        face("a", 0.05, 0.1, 0.25, 0.3),
+        face("b", 0.6, 0.5, 0.3, 0.4),
+    ];
+    let rects: Vec<PixelRect> = faces
+        .iter()
+        .map(|f| bbox_to_rect(&f.bbox, 160, 120).unwrap())
+        .collect();
 
-    let plugin = PrivacyRedactPlugin::with_settings(redact_settings(RedactionStyle::Blackout, &dir));
+    let plugin =
+        PrivacyRedactPlugin::with_settings(redact_settings(RedactionStyle::Blackout, &dir));
     let ctx = PluginContext::new(Arc::new(NoopCapabilities));
-    let res = plugin.process(face_doc("photo-ac7", &src_path, faces), &ctx).unwrap();
+    let res = plugin
+        .process(face_doc("photo-ac7", &src_path, faces), &ctx)
+        .unwrap();
     let privacy = res.privacy.unwrap();
     assert_eq!(privacy.faces_redacted_count, 2);
 
@@ -382,18 +465,33 @@ fn test_ac7_plugin_redacts_all_bboxes_only() {
     let out = decode(privacy.redacted_image_path.as_deref().unwrap());
     let black = RgbImage::new(160, 120);
     for r in &rects {
-        let shrunk = PixelRect { x: r.x + 2, y: r.y + 2, width: r.width - 4, height: r.height - 4 };
-        assert!(mean_abs_diff(&out, &black, |x, y| shrunk.contains(x, y)) < 8.0, "bbox not blacked out");
+        let shrunk = PixelRect {
+            x: r.x + 2,
+            y: r.y + 2,
+            width: r.width - 4,
+            height: r.height - 4,
+        };
+        assert!(
+            mean_abs_diff(&out, &black, |x, y| shrunk.contains(x, y)) < 8.0,
+            "bbox not blacked out"
+        );
     }
     let bleed: Vec<PixelRect> = rects.iter().map(|r| grown(*r, 8)).collect();
     let is_outside = |x: u32, y: u32| !bleed.iter().any(|r| r.contains(x, y));
     // Tolerance = error of a plain re-encode of the source at the plugin's JPEG quality.
     let mut reencoded = Vec::new();
-    JpegEncoder::new_with_quality(&mut reencoded, REDACTED_JPEG_QUALITY).encode_image(&source).unwrap();
+    JpegEncoder::new_with_quality(&mut reencoded, REDACTED_JPEG_QUALITY)
+        .encode_image(&source)
+        .unwrap();
     let reencoded = image::load_from_memory(&reencoded).unwrap().to_rgb8();
     let tolerance = mean_abs_diff(&reencoded, &source, is_outside) * 1.1 + 0.5;
     let outside = mean_abs_diff(&out, &source, is_outside);
-    assert!(outside <= tolerance, "pixels outside the bboxes changed: mean diff {} > {}", outside, tolerance);
+    assert!(
+        outside <= tolerance,
+        "pixels outside the bboxes changed: mean diff {} > {}",
+        outside,
+        tolerance
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -401,34 +499,65 @@ fn test_ac7_plugin_redacts_all_bboxes_only() {
 #[test]
 fn test_ac8_blur_sigma_changes_result() {
     let src = pattern_image(100, 100);
-    let rect = PixelRect { x: 20, y: 20, width: 60, height: 60 };
+    let rect = PixelRect {
+        x: 20,
+        y: 20,
+        width: 60,
+        height: 60,
+    };
     let mut weak = src.clone();
     let mut strong = src.clone();
     redact_region(&mut weak, rect, RedactionStyle::Blur, 16, 1.0);
     redact_region(&mut strong, rect, RedactionStyle::Blur, 16, 20.0);
 
     assert!(mean_abs_diff(&weak, &strong, |x, y| rect.contains(x, y)) > 5.0);
-    let (v_src, v_weak, v_strong) = (variance(&src, rect), variance(&weak, rect), variance(&strong, rect));
-    assert!(v_strong < v_weak && v_weak < v_src, "variances src={} weak={} strong={}", v_src, v_weak, v_strong);
+    let (v_src, v_weak, v_strong) = (
+        variance(&src, rect),
+        variance(&weak, rect),
+        variance(&strong, rect),
+    );
+    assert!(
+        v_strong < v_weak && v_weak < v_src,
+        "variances src={} weak={} strong={}",
+        v_src,
+        v_weak,
+        v_strong
+    );
 }
 
 // privacy-redact AC-9: block_size sets the edge length in pixels of the uniform mosaic blocks for style pixelate
 #[test]
 fn test_ac9_block_size_sets_mosaic_blocks() {
     let src = pattern_image(96, 96);
-    let rect = PixelRect { x: 16, y: 16, width: 64, height: 64 };
+    let rect = PixelRect {
+        x: 16,
+        y: 16,
+        width: 64,
+        height: 64,
+    };
     let mut distinct = Vec::new();
     for block in [4u32, 16] {
         let mut img = src.clone();
         redact_region(&mut img, rect, RedactionStyle::Pixelate, block, 24.0);
         for py in rect.y..rect.y + rect.height {
             for px in rect.x..rect.x + rect.width {
-                let origin = (rect.x + (px - rect.x) / block * block, rect.y + (py - rect.y) / block * block);
-                assert_eq!(img.get_pixel(px, py), img.get_pixel(origin.0, origin.1), "block {} not uniform", block);
+                let origin = (
+                    rect.x + (px - rect.x) / block * block,
+                    rect.y + (py - rect.y) / block * block,
+                );
+                assert_eq!(
+                    img.get_pixel(px, py),
+                    img.get_pixel(origin.0, origin.1),
+                    "block {} not uniform",
+                    block
+                );
             }
         }
-        let colors: HashSet<[u8; 3]> =
-            img.enumerate_pixels().filter(|(x, y, _)| rect.contains(*x, *y)).map(|(_, _, p)| p.0).collect();
+        let colors: HashSet<[u8; 3]> = img
+            .enumerate_pixels()
+            .filter(|(x, y, _)| rect.contains(*x, *y))
+            .map(|(_, _, p)| p.0)
+            .collect();
         distinct.push(colors.len());
     }
     // 64/4 = 16 -> up to 256 blocks; 64/16 = 4 -> at most 16 blocks.
@@ -442,9 +571,18 @@ fn test_ac10_output_is_valid_jpeg_same_size() {
     let dir = temp_dir("ac10");
     let src_path = write_source_jpeg(&dir, 143, 77);
     let ctx = PluginContext::new(Arc::new(NoopCapabilities));
-    for style in [RedactionStyle::Pixelate, RedactionStyle::Blur, RedactionStyle::Blackout] {
+    for style in [
+        RedactionStyle::Pixelate,
+        RedactionStyle::Blur,
+        RedactionStyle::Blackout,
+    ] {
         let plugin = PrivacyRedactPlugin::with_settings(redact_settings(style, &dir));
-        let res = plugin.process(face_doc("photo/ac10", &src_path, vec![face("f", 0.3, 0.3, 0.4, 0.4)]), &ctx).unwrap();
+        let res = plugin
+            .process(
+                face_doc("photo/ac10", &src_path, vec![face("f", 0.3, 0.3, 0.4, 0.4)]),
+                &ctx,
+            )
+            .unwrap();
         let out = res.privacy.unwrap().redacted_image_path.unwrap();
         assert!(out.ends_with("photo_ac10.redacted.jpg"));
         let bytes = std::fs::read(&out).unwrap();
@@ -472,15 +610,36 @@ fn test_ac11_failures_record_no_redaction() {
     for (path, deny_write, expect) in cases {
         let caps = RecordingCaps::new(deny_write);
         let ctx = PluginContext::new(caps.clone());
-        let plugin = PrivacyRedactPlugin::with_settings(redact_settings(RedactionStyle::Pixelate, &dir));
-        let res = plugin.process(face_doc("photo-ac11", &path, vec![face("f", 0.1, 0.1, 0.5, 0.5)]), &ctx).unwrap();
+        let plugin =
+            PrivacyRedactPlugin::with_settings(redact_settings(RedactionStyle::Pixelate, &dir));
+        let res = plugin
+            .process(
+                face_doc("photo-ac11", &path, vec![face("f", 0.1, 0.1, 0.5, 0.5)]),
+                &ctx,
+            )
+            .unwrap();
         let privacy = res.privacy.unwrap();
-        assert!(privacy.applied_rules.iter().all(|r| !r.starts_with("redacted_")), "{}: {:?}", expect, privacy.applied_rules);
+        assert!(
+            privacy
+                .applied_rules
+                .iter()
+                .all(|r| !r.starts_with("redacted_")),
+            "{}: {:?}",
+            expect,
+            privacy.applied_rules
+        );
         assert!(!privacy.is_redacted);
         assert_eq!(privacy.faces_redacted_count, 0);
         assert!(privacy.redacted_image_path.is_none());
         let warnings = caps.warnings();
-        assert!(warnings.iter().any(|w| w.contains("NOT redacted") && w.contains(expect)), "{}: {:?}", expect, warnings);
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("NOT redacted") && w.contains(expect)),
+            "{}: {:?}",
+            expect,
+            warnings
+        );
     }
     assert!(!dir.join("out").join("photo-ac11.redacted.jpg").exists());
     let _ = std::fs::remove_dir_all(&dir);
@@ -491,20 +650,42 @@ fn test_ac11_failures_record_no_redaction() {
 fn test_ac11_counts_only_processed_faces() {
     let dir = temp_dir("ac11b");
     let src_path = write_source_jpeg(&dir, 64, 64);
-    let plugin = PrivacyRedactPlugin::with_settings(redact_settings(RedactionStyle::Blackout, &dir));
+    let plugin =
+        PrivacyRedactPlugin::with_settings(redact_settings(RedactionStyle::Blackout, &dir));
 
     let caps = RecordingCaps::new(false);
     let ctx = PluginContext::new(caps.clone());
-    let faces = vec![face("ok", 0.1, 0.1, 0.3, 0.3), face("empty", 0.5, 0.5, 0.0, 0.2), face("nan", f32::NAN, 0.1, 0.2, 0.2)];
-    let privacy = plugin.process(face_doc("photo-ac11b", &src_path, faces), &ctx).unwrap().privacy.unwrap();
+    let faces = vec![
+        face("ok", 0.1, 0.1, 0.3, 0.3),
+        face("empty", 0.5, 0.5, 0.0, 0.2),
+        face("nan", f32::NAN, 0.1, 0.2, 0.2),
+    ];
+    let privacy = plugin
+        .process(face_doc("photo-ac11b", &src_path, faces), &ctx)
+        .unwrap()
+        .privacy
+        .unwrap();
     assert_eq!(privacy.faces_redacted_count, 1);
-    assert_eq!(privacy.applied_rules, vec!["redacted_1_faces_via_blackout".to_string()]);
-    assert_eq!(caps.warnings().iter().filter(|w| w.contains("skipped")).count(), 2);
+    assert_eq!(
+        privacy.applied_rules,
+        vec!["redacted_1_faces_via_blackout".to_string()]
+    );
+    assert_eq!(
+        caps.warnings()
+            .iter()
+            .filter(|w| w.contains("skipped"))
+            .count(),
+        2
+    );
 
     let caps = RecordingCaps::new(false);
     let ctx = PluginContext::new(caps.clone());
     let faces = vec![face("outside", 1.2, 1.2, 0.3, 0.3)];
-    let privacy = plugin.process(face_doc("photo-ac11c", &src_path, faces), &ctx).unwrap().privacy.unwrap();
+    let privacy = plugin
+        .process(face_doc("photo-ac11c", &src_path, faces), &ctx)
+        .unwrap()
+        .privacy
+        .unwrap();
     assert_eq!(privacy.faces_redacted_count, 0);
     assert!(privacy.applied_rules.is_empty());
     assert!(privacy.redacted_image_path.is_none());

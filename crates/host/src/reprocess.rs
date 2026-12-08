@@ -62,7 +62,10 @@ fn readable_original(file: &FileInfo) -> Result<(Vec<u8>, String), String> {
     let sha256 = format!("{:x}", Sha256::digest(&bytes));
     if let Some(stored) = file.sha256.as_deref().filter(|s| !s.is_empty()) {
         if stored != sha256 {
-            return Err(format!("original at {} has changed (SHA-256 differs)", file.path));
+            return Err(format!(
+                "original at {} has changed (SHA-256 differs)",
+                file.path
+            ));
         }
     }
     Ok((bytes, sha256))
@@ -70,7 +73,12 @@ fn readable_original(file: &FileInfo) -> Result<(Vec<u8>, String), String> {
 
 /// Reprocesses one stored photo: whole pipeline from the original, then replace the stored
 /// document in one transaction and delete display files no stored document references any more.
-pub fn reprocess_one(pipeline: &Pipeline, storage: &Storage, id: &str, dry_run: bool) -> ReprocessOutcome {
+pub fn reprocess_one(
+    pipeline: &Pipeline,
+    storage: &Storage,
+    id: &str,
+    dry_run: bool,
+) -> ReprocessOutcome {
     let Some(old) = storage.get_document(id) else {
         return ReprocessOutcome::Skipped("unknown id".to_string());
     };
@@ -101,17 +109,21 @@ pub fn reprocess_one(pipeline: &Pipeline, storage: &Storage, id: &str, dry_run: 
     }
 
     let referenced = storage.referenced_files();
-    let old_files = old
-        .thumbnails
-        .iter()
-        .map(|t| t.path.clone())
-        .chain(old.privacy.as_ref().and_then(|p| p.redacted_image_path.clone()));
+    let old_files = old.thumbnails.iter().map(|t| t.path.clone()).chain(
+        old.privacy
+            .as_ref()
+            .and_then(|p| p.redacted_image_path.clone()),
+    );
     for path in old_files {
         if !referenced.contains(&path) {
             match std::fs::remove_file(&path) {
-                Ok(()) => tracing::info!(path = %path, "Removed display file no document references"),
+                Ok(()) => {
+                    tracing::info!(path = %path, "Removed display file no document references")
+                }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => tracing::warn!(path = %path, error = %e, "Could not remove unreferenced display file"),
+                Err(e) => {
+                    tracing::warn!(path = %path, error = %e, "Could not remove unreferenced display file")
+                }
             }
         }
     }
@@ -122,23 +134,41 @@ pub fn reprocess_one(pipeline: &Pipeline, storage: &Storage, id: &str, dry_run: 
 fn outcome_line(id: &str, name: &str, outcome: &ReprocessOutcome, dry_run: bool) -> String {
     match (outcome, dry_run) {
         (ReprocessOutcome::Processed, _) => format!("[reprocess] Processed '{}' ({})", name, id),
-        (ReprocessOutcome::WouldProcess, _) => format!("[reprocess] Would process '{}' ({})", name, id),
-        (ReprocessOutcome::Skipped(r), false) => format!("[reprocess] Skipped '{}' ({}): {}", name, id, r),
-        (ReprocessOutcome::Skipped(r), true) => format!("[reprocess] Would skip '{}' ({}): {}", name, id, r),
-        (ReprocessOutcome::Failed(e), _) => format!("[reprocess] Failed '{}' ({}): {}", name, id, e),
+        (ReprocessOutcome::WouldProcess, _) => {
+            format!("[reprocess] Would process '{}' ({})", name, id)
+        }
+        (ReprocessOutcome::Skipped(r), false) => {
+            format!("[reprocess] Skipped '{}' ({}): {}", name, id, r)
+        }
+        (ReprocessOutcome::Skipped(r), true) => {
+            format!("[reprocess] Would skip '{}' ({}): {}", name, id, r)
+        }
+        (ReprocessOutcome::Failed(e), _) => {
+            format!("[reprocess] Failed '{}' ({}): {}", name, id, e)
+        }
     }
 }
 
 /// Runs `reprocess` for the selected photos with `config.workers` threads, prints one line per
 /// photo and the summary on stdout, and returns the counts.
-pub fn run(pipeline: Arc<Pipeline>, storage: Arc<Storage>, config: &ReprocessConfig) -> ReprocessReport {
+pub fn run(
+    pipeline: Arc<Pipeline>,
+    storage: Arc<Storage>,
+    config: &ReprocessConfig,
+) -> ReprocessReport {
     let ids = match &config.selection {
         Selection::All => storage.document_ids(),
         Selection::Ids(ids) => ids.clone(),
     };
-    let report = Mutex::new(ReprocessReport { total: ids.len(), ..Default::default() });
+    let report = Mutex::new(ReprocessReport {
+        total: ids.len(),
+        ..Default::default()
+    });
     let next = AtomicUsize::new(0);
-    let workers = config.workers.clamp(*WORKERS_RANGE.start(), *WORKERS_RANGE.end()).min(ids.len().max(1));
+    let workers = config
+        .workers
+        .clamp(*WORKERS_RANGE.start(), *WORKERS_RANGE.end())
+        .min(ids.len().max(1));
 
     std::thread::scope(|scope| {
         for _ in 0..workers {
@@ -153,7 +183,9 @@ pub fn run(pipeline: Arc<Pipeline>, storage: Arc<Storage>, config: &ReprocessCon
                 println!("{}", outcome_line(id, &name, &outcome, config.dry_run));
                 let mut r = report.lock().unwrap();
                 match outcome {
-                    ReprocessOutcome::Processed | ReprocessOutcome::WouldProcess => r.processed += 1,
+                    ReprocessOutcome::Processed | ReprocessOutcome::WouldProcess => {
+                        r.processed += 1
+                    }
                     ReprocessOutcome::Skipped(_) => r.skipped += 1,
                     ReprocessOutcome::Failed(_) => r.failed += 1,
                 }
