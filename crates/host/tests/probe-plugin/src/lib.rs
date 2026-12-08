@@ -7,7 +7,9 @@
 //! pipeline.
 
 use flagme_sdk::serde_json::{json, Value};
-use flagme_sdk::{Plugin, PluginContext, PluginError, PluginResult, SettingsReader, UnifiedDocument};
+use flagme_sdk::{
+    Plugin, PluginContext, PluginError, PluginResult, SettingsReader, UnifiedDocument,
+};
 
 pub struct ProbePlugin;
 
@@ -39,7 +41,11 @@ impl Plugin for ProbePlugin {
         env!("CARGO_PKG_VERSION")
     }
 
-    fn process(&self, mut doc: UnifiedDocument, ctx: &PluginContext) -> PluginResult<UnifiedDocument> {
+    fn process(
+        &self,
+        mut doc: UnifiedDocument,
+        ctx: &PluginContext,
+    ) -> PluginResult<UnifiedDocument> {
         let custom = doc.custom.clone();
         let setting = |k: &str| match custom.get(k) {
             Some(Value::String(s)) => s.clone(),
@@ -66,7 +72,10 @@ impl Plugin for ProbePlugin {
             "memory" => {
                 let bytes: usize = setting("bytes").parse().unwrap_or(0);
                 let block = vec![1u8; bytes];
-                doc.custom.insert("probe".to_string(), json!(std::hint::black_box(&block).len()));
+                doc.custom.insert(
+                    "probe".to_string(),
+                    json!(std::hint::black_box(&block).len()),
+                );
             }
             "spin" => {
                 let mut n: u64 = 0;
@@ -75,7 +84,12 @@ impl Plugin for ProbePlugin {
                 }
             }
             "settings" => {
-                let raw: Value = ctx.settings.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<flagme_sdk::serde_json::Map<_, _>>().into();
+                let raw: Value = ctx
+                    .settings
+                    .iter()
+                    .map(|(k, v)| (k.clone(), json!(v)))
+                    .collect::<flagme_sdk::serde_json::Map<_, _>>()
+                    .into();
                 let mut r = SettingsReader::new("probe", ctx);
                 r.string("mode", &[], "");
                 let parsed = json!({
@@ -89,7 +103,12 @@ impl Plugin for ProbePlugin {
                 doc.custom.insert("parsed".to_string(), parsed);
             }
             "fail" => return Err(PluginError::Config("probe failure".to_string())),
-            other => return Err(PluginError::Config(format!("unknown probe mode '{}'", other))),
+            other => {
+                return Err(PluginError::Config(format!(
+                    "unknown probe mode '{}'",
+                    other
+                )))
+            }
         }
         Ok(doc)
     }

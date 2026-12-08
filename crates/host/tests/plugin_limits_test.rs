@@ -11,12 +11,19 @@ use std::time::{Duration, Instant};
 
 const MIB: u64 = 1024 * 1024;
 
+/// Per-profile resource limits the shipped config files set on their own: config file name →
+/// per-plugin `(name, memory limit, timeout)` triples.
+type OwnLimits<'a> = &'a [(&'a str, &'a [(&'a str, Option<u64>, u64)])];
+
 /// Config with only the test probe in the pipeline, the given global limits and the given
 /// per-plugin `resource_limits` (raw values as in the config file). No component cache.
 fn probe_config(global: (u64, u64), plugin: &[(&str, Value)]) -> AppConfig {
     let mut config = AppConfig {
         component_cache: false,
-        resource_limits: ResourceLimits { max_memory_bytes: global.0, timeout_ms: global.1 },
+        resource_limits: ResourceLimits {
+            max_memory_bytes: global.0,
+            timeout_ms: global.1,
+        },
         pipeline: vec!["probe".to_string()],
         ..AppConfig::default()
     };
@@ -27,7 +34,10 @@ fn probe_config(global: (u64, u64), plugin: &[(&str, Value)]) -> AppConfig {
             path: Some(common::probe_component().to_string_lossy().to_string()),
             capabilities: Vec::new(),
             settings: HashMap::new(),
-            resource_limits: plugin.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
+            resource_limits: plugin
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.clone()))
+                .collect(),
         },
     );
     config
@@ -51,7 +61,10 @@ fn probe_doc(custom: &[(&str, Value)]) -> UnifiedDocument {
 }
 
 fn allocate(bytes: u64) -> UnifiedDocument {
-    probe_doc(&[("mode", json!("memory")), ("bytes", json!(bytes.to_string()))])
+    probe_doc(&[
+        ("mode", json!("memory")),
+        ("bytes", json!(bytes.to_string())),
+    ])
 }
 
 // plugin-resource-limits AC-1: a per-plugin max_memory_bytes below the global value fails the plugin at its own limit, naming it; the same allocation succeeds under the global limits
@@ -60,16 +73,37 @@ fn test_ac1_lower_memory_limit_per_plugin() {
     let global = (256 * MIB, 10_000);
 
     let unlimited = PluginRuntime::new(probe_config(global, &[])).unwrap();
-    let ok = unlimited.execute_plugin("probe", allocate(64 * MIB)).expect("64 MiB fit the global limit");
+    let ok = unlimited
+        .execute_plugin("probe", allocate(64 * MIB))
+        .expect("64 MiB fit the global limit");
     assert_eq!(ok.custom["probe"], json!(64 * MIB));
 
-    let limited = PluginRuntime::new(probe_config(global, &[("max_memory_bytes", json!(32 * MIB))])).unwrap();
-    assert_eq!(limited.plugin_limits("probe"), Some(&ResourceLimits { max_memory_bytes: 32 * MIB, timeout_ms: 10_000 }));
-    let err = limited.execute_plugin("probe", allocate(64 * MIB)).unwrap_err().to_string();
-    assert!(err.contains(&format!("max_memory_bytes ({} bytes)", 32 * MIB)), "{}", err);
+    let limited = PluginRuntime::new(probe_config(
+        global,
+        &[("max_memory_bytes", json!(32 * MIB))],
+    ))
+    .unwrap();
+    assert_eq!(
+        limited.plugin_limits("probe"),
+        Some(&ResourceLimits {
+            max_memory_bytes: 32 * MIB,
+            timeout_ms: 10_000
+        })
+    );
+    let err = limited
+        .execute_plugin("probe", allocate(64 * MIB))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains(&format!("max_memory_bytes ({} bytes)", 32 * MIB)),
+        "{}",
+        err
+    );
 
     // The plugin keeps working within its limit.
-    let small = limited.execute_plugin("probe", allocate(MIB)).expect("1 MiB fits");
+    let small = limited
+        .execute_plugin("probe", allocate(MIB))
+        .expect("1 MiB fits");
     assert_eq!(small.custom["probe"], json!(MIB));
 }
 
@@ -79,16 +113,30 @@ fn test_ac2_higher_timeout_per_plugin() {
     let global = (256 * MIB, 200);
 
     let global_only = PluginRuntime::new(probe_config(global, &[])).unwrap();
-    let err = global_only.execute_plugin("probe", probe_doc(&[("mode", json!("spin"))])).unwrap_err().to_string();
+    let err = global_only
+        .execute_plugin("probe", probe_doc(&[("mode", json!("spin"))]))
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("timeout_ms (200 ms)"), "{}", err);
 
     let rt = PluginRuntime::new(probe_config(global, &[("timeout_ms", json!(900))])).unwrap();
     let start = Instant::now();
-    let err = rt.execute_plugin("probe", probe_doc(&[("mode", json!("spin"))])).unwrap_err().to_string();
+    let err = rt
+        .execute_plugin("probe", probe_doc(&[("mode", json!("spin"))]))
+        .unwrap_err()
+        .to_string();
     let elapsed = start.elapsed();
     assert!(err.contains("timeout_ms (900 ms)"), "{}", err);
-    assert!(elapsed >= Duration::from_millis(850), "stopped at the global limit: {:?}", elapsed);
-    assert!(elapsed < Duration::from_secs(5), "timeout not enforced: {:?}", elapsed);
+    assert!(
+        elapsed >= Duration::from_millis(850),
+        "stopped at the global limit: {:?}",
+        elapsed
+    );
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "timeout not enforced: {:?}",
+        elapsed
+    );
 }
 
 // plugin-resource-limits AC-3: a plugin that sets only one field inherits the other from the global resource_limits
@@ -97,12 +145,24 @@ fn test_ac3_missing_field_inherits_global() {
     let global = (128 * MIB, 4_000);
     let cfg = probe_config(global, &[("timeout_ms", json!(500))]);
     let (limits, warnings) = cfg.plugin_limits("probe");
-    assert_eq!(limits, ResourceLimits { max_memory_bytes: 128 * MIB, timeout_ms: 500 });
+    assert_eq!(
+        limits,
+        ResourceLimits {
+            max_memory_bytes: 128 * MIB,
+            timeout_ms: 500
+        }
+    );
     assert!(warnings.is_empty(), "{:?}", warnings);
 
     let cfg = probe_config(global, &[("max_memory_bytes", json!("67108864"))]);
     let rt = PluginRuntime::new(cfg).unwrap();
-    assert_eq!(rt.plugin_limits("probe"), Some(&ResourceLimits { max_memory_bytes: 64 * MIB, timeout_ms: 4_000 }));
+    assert_eq!(
+        rt.plugin_limits("probe"),
+        Some(&ResourceLimits {
+            max_memory_bytes: 64 * MIB,
+            timeout_ms: 4_000
+        })
+    );
 }
 
 // plugin-resource-limits AC-4: 0, a non-integer value or an unknown key keeps the host starting, warns with plugin, key and value and uses the global value for that field
@@ -128,9 +188,18 @@ fn test_ac4_invalid_values_warn_and_fall_back() {
     }
 
     // A valid field next to an invalid one still applies.
-    let cfg = probe_config(global, &[("max_memory_bytes", json!(0)), ("timeout_ms", json!(700))]);
+    let cfg = probe_config(
+        global,
+        &[("max_memory_bytes", json!(0)), ("timeout_ms", json!(700))],
+    );
     let (limits, warnings) = cfg.plugin_limits("probe");
-    assert_eq!(limits, ResourceLimits { max_memory_bytes: 128 * MIB, timeout_ms: 700 });
+    assert_eq!(
+        limits,
+        ResourceLimits {
+            max_memory_bytes: 128 * MIB,
+            timeout_ms: 700
+        }
+    );
     assert_eq!(warnings.len(), 1, "{:?}", warnings);
 }
 
@@ -159,8 +228,16 @@ fn test_ac4_warning_on_stderr() {
         .lines()
         .find(|l| l.contains("resource_limits.timeout_ms"))
         .unwrap_or_else(|| panic!("warning missing on stderr:\n{}", stderr));
-    assert!(line.contains("WARN") && line.contains("plugin=countryflag"), "{}", line);
-    assert!(line.contains("\"soon\" is not a positive integer; using the global value 10000"), "{}", line);
+    assert!(
+        line.contains("WARN") && line.contains("plugin=countryflag"),
+        "{}",
+        line
+    );
+    assert!(
+        line.contains("\"soon\" is not a positive integer; using the global value 10000"),
+        "{}",
+        line
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -187,10 +264,31 @@ plugins:
     let cfg = AppConfig::load_from_str(yaml).unwrap();
     let thumb = &cfg.plugins["thumbnail"];
     assert_eq!(thumb.capabilities, vec!["filesystem"]);
-    assert_eq!(thumb.settings.get("sizes").map(String::as_str), Some("128, 512"));
+    assert_eq!(
+        thumb.settings.get("sizes").map(String::as_str),
+        Some("128, 512")
+    );
     assert_eq!(thumb.resource_limits.len(), 2);
-    assert_eq!(cfg.plugin_limits("thumbnail"), (ResourceLimits { max_memory_bytes: 1024 * MIB, timeout_ms: 30_000 }, vec![]));
-    assert_eq!(cfg.plugin_limits("countryflag"), (ResourceLimits { max_memory_bytes: 256 * MIB, timeout_ms: 10_000 }, vec![]));
+    assert_eq!(
+        cfg.plugin_limits("thumbnail"),
+        (
+            ResourceLimits {
+                max_memory_bytes: 1024 * MIB,
+                timeout_ms: 30_000
+            },
+            vec![]
+        )
+    );
+    assert_eq!(
+        cfg.plugin_limits("countryflag"),
+        (
+            ResourceLimits {
+                max_memory_bytes: 256 * MIB,
+                timeout_ms: 10_000
+            },
+            vec![]
+        )
+    );
     assert_eq!(cfg.plugin_limits("not-configured").0, cfg.resource_limits);
 
     let json = r#"{
@@ -201,11 +299,23 @@ plugins:
         }
     }"#;
     let cfg = AppConfig::load_from_str(json).unwrap();
-    assert_eq!(cfg.plugin_limits("thumbnail"), (ResourceLimits { max_memory_bytes: 1024 * MIB, timeout_ms: 30_000 }, vec![]));
+    assert_eq!(
+        cfg.plugin_limits("thumbnail"),
+        (
+            ResourceLimits {
+                max_memory_bytes: 1024 * MIB,
+                timeout_ms: 30_000
+            },
+            vec![]
+        )
+    );
     assert_eq!(cfg.plugin_limits("countryflag").0, cfg.resource_limits);
 
     // A wrong type stays a per-plugin warning and does not break the JSON config.
-    let cfg = AppConfig::load_from_str(r#"{"plugins": {"thumbnail": {"resource_limits": {"timeout_ms": [1]}}}}"#).unwrap();
+    let cfg = AppConfig::load_from_str(
+        r#"{"plugins": {"thumbnail": {"resource_limits": {"timeout_ms": [1]}}}}"#,
+    )
+    .unwrap();
     let (limits, warnings) = cfg.plugin_limits("thumbnail");
     assert_eq!(limits, cfg.resource_limits);
     assert_eq!(warnings.len(), 1, "{:?}", warnings);
@@ -216,28 +326,66 @@ plugins:
     // inherits it.
     const GB: u64 = 1_073_741_824;
     let root = common::repo_root();
-    let own: &[(&str, &[(&str, Option<u64>, u64)])] = &[
-        ("config.yaml", &[("ocr-text", None, 30_000), ("ai-tagging", Some(GB / 2), 30_000), ("image-convert", Some(GB), 30_000)]),
+    let own: OwnLimits = &[
+        (
+            "config.yaml",
+            &[
+                ("ocr-text", None, 30_000),
+                ("ai-tagging", Some(GB / 2), 30_000),
+                ("image-convert", Some(GB), 30_000),
+            ],
+        ),
         (
             "config_2cores_4GB.yaml",
-            &[("ocr-text", None, 60_000), ("ai-tagging", Some(GB / 2), 60_000), ("image-convert", Some(GB), 60_000), ("thumbnail", None, 60_000)],
+            &[
+                ("ocr-text", None, 60_000),
+                ("ai-tagging", Some(GB / 2), 60_000),
+                ("image-convert", Some(GB), 60_000),
+                ("thumbnail", None, 60_000),
+            ],
         ),
         (
             "config_cpu_8GB.yaml",
-            &[("ocr-text", None, 45_000), ("ai-tagging", Some(GB / 2), 45_000), ("image-convert", Some(GB), 45_000), ("thumbnail", None, 30_000)],
+            &[
+                ("ocr-text", None, 45_000),
+                ("ai-tagging", Some(GB / 2), 45_000),
+                ("image-convert", Some(GB), 45_000),
+                ("thumbnail", None, 30_000),
+            ],
         ),
         (
             "config_cpu_32GB.yaml",
-            &[("ocr-text", None, 45_000), ("ai-tagging", Some(GB), 45_000), ("image-convert", Some(3 * GB), 60_000), ("thumbnail", None, 30_000)],
+            &[
+                ("ocr-text", None, 45_000),
+                ("ai-tagging", Some(GB), 45_000),
+                ("image-convert", Some(3 * GB), 60_000),
+                ("thumbnail", None, 30_000),
+            ],
         ),
         (
             "config_cpu_64GB.yaml",
-            &[("ocr-text", None, 45_000), ("ai-tagging", Some(GB), 45_000), ("image-convert", Some(4 * GB), 60_000), ("thumbnail", None, 30_000)],
+            &[
+                ("ocr-text", None, 45_000),
+                ("ai-tagging", Some(GB), 45_000),
+                ("image-convert", Some(4 * GB), 60_000),
+                ("thumbnail", None, 30_000),
+            ],
         ),
-        ("config_mac-studio_32GB.yaml", &[("ocr-text", None, 30_000), ("ai-tagging", Some(GB / 2), 30_000), ("image-convert", Some(4 * GB), 120_000)]),
+        (
+            "config_mac-studio_32GB.yaml",
+            &[
+                ("ocr-text", None, 30_000),
+                ("ai-tagging", Some(GB / 2), 30_000),
+                ("image-convert", Some(4 * GB), 120_000),
+            ],
+        ),
         (
             "config_mac-studio_64GB.yaml",
-            &[("ocr-text", None, 60_000), ("ai-tagging", Some(GB), 30_000), ("image-convert", Some(6 * GB), 120_000)],
+            &[
+                ("ocr-text", None, 60_000),
+                ("ai-tagging", Some(GB), 30_000),
+                ("image-convert", Some(6 * GB), 120_000),
+            ],
         ),
     ];
     assert_eq!(own.len(), common::PROFILES.len());
@@ -262,16 +410,28 @@ plugins:
 #[test]
 fn test_ac6_limits_apply_when_loading() {
     // Too little memory for the component's initial linear memory: loading fails for this plugin.
-    let err = PluginRuntime::new(probe_config((256 * MIB, 10_000), &[("max_memory_bytes", json!(65_536))]))
-        .err()
-        .expect("load must fail under the plugin limit")
-        .to_string();
-    assert!(err.contains("plugin 'probe'") && err.contains("max_memory_bytes"), "{}", err);
+    let err = PluginRuntime::new(probe_config(
+        (256 * MIB, 10_000),
+        &[("max_memory_bytes", json!(65_536))],
+    ))
+    .err()
+    .expect("load must fail under the plugin limit")
+    .to_string();
+    assert!(
+        err.contains("plugin 'probe'") && err.contains("max_memory_bytes"),
+        "{}",
+        err
+    );
 
     // The same tiny global limit is lifted for the plugin by its own value.
-    let rt = PluginRuntime::new(probe_config((65_536, 10_000), &[("max_memory_bytes", json!(256 * MIB))]))
-        .expect("plugin limit replaces the global one when loading");
+    let rt = PluginRuntime::new(probe_config(
+        (65_536, 10_000),
+        &[("max_memory_bytes", json!(256 * MIB))],
+    ))
+    .expect("plugin limit replaces the global one when loading");
     assert_eq!(rt.plugin_version("probe").map(str::is_empty), Some(false));
-    let ok = rt.execute_plugin("probe", allocate(MIB)).expect("runs with its own limit");
+    let ok = rt
+        .execute_plugin("probe", allocate(MIB))
+        .expect("runs with its own limit");
     assert_eq!(ok.custom["probe"], json!(MIB));
 }

@@ -1,21 +1,16 @@
 use flagme_sdk::{
-    BoundingBox, DetectedFace, FaceRedaction, PlateRedaction, Plugin, PluginContext, PluginResult, PluginSettings,
-    PrivacyInfo, SettingsCache, SettingsReader, TextRegion, UnifiedDocument,
+    BoundingBox, DetectedFace, FaceRedaction, PlateRedaction, Plugin, PluginContext, PluginResult,
+    PluginSettings, PrivacyInfo, SettingsCache, SettingsReader, TextRegion, UnifiedDocument,
 };
 use image::codecs::jpeg::JpegEncoder;
 use image::{imageops, ImageFormat, Rgb, RgbImage};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RedactionStyle {
+    #[default]
     Pixelate,
     Blur,
     Blackout,
-}
-
-impl Default for RedactionStyle {
-    fn default() -> Self {
-        Self::Pixelate
-    }
 }
 
 /// Configuration settings for the privacy redaction plugin.
@@ -90,6 +85,12 @@ impl PluginSettings for PrivacySettings {
 /// Privacy Redaction & Sanitizing Plugin.
 pub struct PrivacyRedactPlugin {
     settings: SettingsCache<PrivacySettings>,
+}
+
+impl Default for PrivacyRedactPlugin {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl PrivacyRedactPlugin {
@@ -179,7 +180,12 @@ pub fn expand_rect(rect: PixelRect, margin: f32, img_width: u32, img_height: u32
     let y0 = rect.y.saturating_sub(m);
     let x1 = (rect.x + rect.width + m).min(img_width);
     let y1 = (rect.y + rect.height + m).min(img_height);
-    PixelRect { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
+    PixelRect {
+        x: x0,
+        y: y0,
+        width: x1 - x0,
+        height: y1 - y0,
+    }
 }
 
 /// Pixel rectangle inside an image (`x`, `y` = top-left corner).
@@ -299,9 +305,14 @@ pub fn redact_jpeg(
 ) -> Result<(Vec<u8>, usize), String> {
     let regions: Vec<RedactRegion> = faces
         .iter()
-        .map(|f| RedactRegion { kind: RegionKind::Face, label: f.id.clone(), bbox: f.bbox.clone() })
+        .map(|f| RedactRegion {
+            kind: RegionKind::Face,
+            label: f.id.clone(),
+            bbox: f.bbox.clone(),
+        })
         .collect();
-    redact_jpeg_regions(source, &regions, settings, warn).map(|(bytes, counts)| (bytes, counts.faces))
+    redact_jpeg_regions(source, &regions, settings, warn)
+        .map(|(bytes, counts)| (bytes, counts.faces))
 }
 
 /// Decodes a JPEG, redacts every valid region (plates grown by `plate_margin`) and re-encodes it.
@@ -370,12 +381,19 @@ impl Plugin for PrivacyRedactPlugin {
         env!("CARGO_PKG_VERSION")
     }
 
-    fn process(&self, mut doc: UnifiedDocument, ctx: &PluginContext) -> PluginResult<UnifiedDocument> {
+    fn process(
+        &self,
+        mut doc: UnifiedDocument,
+        ctx: &PluginContext,
+    ) -> PluginResult<UnifiedDocument> {
         let active_settings = self.settings.get_or_parse(ctx);
 
         ctx.capabilities.log(
             "info",
-            &format!("Running privacy redaction and sanitization on '{}'", doc.file.path),
+            &format!(
+                "Running privacy redaction and sanitization on '{}'",
+                doc.file.path
+            ),
         );
 
         let mut applied_rules = Vec::new();
@@ -448,12 +466,16 @@ impl Plugin for PrivacyRedactPlugin {
             match self.write_redacted_image(&source, &out_path, &regions, &active_settings, ctx) {
                 Ok(counts) => {
                     if counts.faces > 0 {
-                        applied_rules.push(format!("redacted_{}_faces_via_{}", counts.faces, style_str));
+                        applied_rules
+                            .push(format!("redacted_{}_faces_via_{}", counts.faces, style_str));
                         faces_count = counts.faces;
                         face_redaction = FaceRedaction::Applied;
                     }
                     if counts.plates > 0 {
-                        applied_rules.push(format!("redacted_{}_plates_via_{}", counts.plates, style_str));
+                        applied_rules.push(format!(
+                            "redacted_{}_plates_via_{}",
+                            counts.plates, style_str
+                        ));
                         plates_count = counts.plates;
                         plate_redaction = PlateRedaction::Applied;
                     }

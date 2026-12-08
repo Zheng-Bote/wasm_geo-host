@@ -13,9 +13,9 @@ use flagme_plugin_thumbnail::{ThumbnailPlugin, ThumbnailSettings};
 use flagme_plugin_timeline::{TimelinePlugin, TimelineSettings};
 use flagme_plugin_weather_enrich::{WeatherEnrichPlugin, WeatherSettings};
 use flagme_sdk::{
-    BoundingBox, DetectedFace, FacesInfo, FileInfo, HostCapabilities, LocationInfo, MetadataInfo,
-    AiInfo, OcrInfo, Plugin, PluginContext, PluginError, PluginResult, PluginSettings, SettingsReader, TextRegion,
-    TimelineInfo, UnifiedDocument,
+    AiInfo, BoundingBox, DetectedFace, FacesInfo, FileInfo, HostCapabilities, LocationInfo,
+    MetadataInfo, OcrInfo, Plugin, PluginContext, PluginError, PluginResult, PluginSettings,
+    SettingsReader, TextRegion, TimelineInfo, UnifiedDocument,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -77,7 +77,10 @@ impl HostCapabilities for RecordingCaps {
         Ok(self.kv.lock().unwrap().get(key).cloned())
     }
     fn kv_set(&self, key: &str, value: &str) -> PluginResult<()> {
-        self.kv.lock().unwrap().insert(key.to_string(), value.to_string());
+        self.kv
+            .lock()
+            .unwrap()
+            .insert(key.to_string(), value.to_string());
         Ok(())
     }
     fn secret_get(&self, _name: &str) -> PluginResult<Option<String>> {
@@ -91,7 +94,10 @@ impl HostCapabilities for RecordingCaps {
 }
 
 fn map(pairs: &[(&str, &str)]) -> HashMap<String, String> {
-    pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
 }
 
 fn ctx(caps: &Arc<RecordingCaps>, pairs: &[(&str, &str)]) -> PluginContext {
@@ -137,7 +143,9 @@ fn source_jpeg(dir: &Path, name: &str, w: u32, h: u32) -> String {
         image::Rgb([v, v.wrapping_mul(3), v.wrapping_add(90)])
     });
     let mut jpeg = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90).encode_image(&img).unwrap();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
+        .encode_image(&img)
+        .unwrap();
     write_file(dir, name, &jpeg)
 }
 
@@ -210,18 +218,38 @@ fn bool_rule_in_privacy_redact() {
     });
     // A (empty) face detection result keeps the ADR 0002 "no face result" warning out of this test;
     // an (empty) OCR result does the same for the "no OCR result" warning (ADR 0015).
-    d.faces = Some(FacesInfo { faces: vec![], detection_model: "test".into() });
-    d.ocr = Some(OcrInfo { combined_text: String::new(), regions: vec![], primary_language: None });
+    d.faces = Some(FacesInfo {
+        faces: vec![],
+        detection_model: "test".into(),
+    });
+    d.ocr = Some(OcrInfo {
+        combined_text: String::new(),
+        regions: vec![],
+        primary_language: None,
+    });
 
     let out = plugin
-        .process(d.clone(), &ctx(&caps, &[("fuzz_gps", "yes"), ("strip_serials", "off")]))
+        .process(
+            d.clone(),
+            &ctx(&caps, &[("fuzz_gps", "yes"), ("strip_serials", "off")]),
+        )
         .unwrap();
     assert!(out.privacy.as_ref().unwrap().original_gps_fuzzed);
-    assert!(out.metadata.as_ref().unwrap().raw_tags.contains_key("CameraSerialNumber"));
+    assert!(out
+        .metadata
+        .as_ref()
+        .unwrap()
+        .raw_tags
+        .contains_key("CameraSerialNumber"));
     assert!(caps.warnings().is_empty());
 
-    let out = plugin.process(d, &ctx(&caps, &[("fuzz_gps", "maybe")])).unwrap();
-    assert!(out.privacy.as_ref().unwrap().original_gps_fuzzed, "invalid value keeps default true");
+    let out = plugin
+        .process(d, &ctx(&caps, &[("fuzz_gps", "maybe")]))
+        .unwrap();
+    assert!(
+        out.privacy.as_ref().unwrap().original_gps_fuzzed,
+        "invalid value keeps default true"
+    );
     assert_eq!(caps.warnings().len(), 1);
 }
 
@@ -266,7 +294,10 @@ fn metadata_makernote_max_length() {
     assert!(mn.starts_with("<MakerNote "), "{}", mn);
 
     let long = plugin
-        .process(doc(&path), &ctx(&caps, &[("makernote_max_length", "65536")]))
+        .process(
+            doc(&path),
+            &ctx(&caps, &[("makernote_max_length", "65536")]),
+        )
         .unwrap();
     let mn = long.metadata.unwrap().raw_tags["Exif.MakerNote"].clone();
     assert!(!mn.starts_with("<MakerNote "));
@@ -282,12 +313,19 @@ fn metadata_xmp_max_value_length() {
     let caps = Arc::new(RecordingCaps::default());
 
     let default = plugin.process(doc(&path), &ctx(&caps, &[])).unwrap();
-    assert!(!default.metadata.unwrap().raw_tags.contains_key("XMP.dc.longvalue"));
+    assert!(!default
+        .metadata
+        .unwrap()
+        .raw_tags
+        .contains_key("XMP.dc.longvalue"));
 
     let long = plugin
         .process(doc(&path), &ctx(&caps, &[("xmp_max_value_length", "1024")]))
         .unwrap();
-    assert_eq!(long.metadata.unwrap().raw_tags["XMP.dc.longvalue"].len(), 600);
+    assert_eq!(
+        long.metadata.unwrap().raw_tags["XMP.dc.longvalue"].len(),
+        600
+    );
 }
 
 // plugin-settings AC-4: reversegeo offline_cache=false disables KV reads and writes
@@ -296,13 +334,18 @@ fn reversegeo_offline_cache() {
     let plugin = ReverseGeoPlugin::new();
     let caps = Arc::new(RecordingCaps::default());
     plugin
-        .process(with_location(doc("a.jpg"), 52.52, 13.405), &ctx(&caps, &[("offline_cache", "false")]))
+        .process(
+            with_location(doc("a.jpg"), 52.52, 13.405),
+            &ctx(&caps, &[("offline_cache", "false")]),
+        )
         .unwrap();
     assert!(caps.kv_reads().is_empty());
     assert!(caps.kv_keys().is_empty());
 
     let caps = Arc::new(RecordingCaps::default());
-    plugin.process(with_location(doc("a.jpg"), 52.52, 13.405), &ctx(&caps, &[])).unwrap();
+    plugin
+        .process(with_location(doc("a.jpg"), 52.52, 13.405), &ctx(&caps, &[]))
+        .unwrap();
     assert_eq!(caps.kv_reads(), vec!["geo:52.520:13.405".to_string()]);
 }
 
@@ -314,7 +357,10 @@ fn reversegeo_offline_lookup() {
     let out = plugin
         .process(
             with_location(doc("a.jpg"), 48.1351, 11.582),
-            &ctx(&caps, &[("offline_lookup", "false"), ("offline_cache", "false")]),
+            &ctx(
+                &caps,
+                &[("offline_lookup", "false"), ("offline_cache", "false")],
+            ),
         )
         .unwrap();
     let loc = out.location.unwrap();
@@ -328,7 +374,10 @@ fn reversegeo_online_lookup() {
     let plugin = ReverseGeoPlugin::new();
     let caps = Arc::new(RecordingCaps::with_http(NOMINATIM_MUNICH));
     let out = plugin
-        .process(with_location(doc("a.jpg"), 0.0, 0.0), &ctx(&caps, &[("online_lookup", "false")]))
+        .process(
+            with_location(doc("a.jpg"), 0.0, 0.0),
+            &ctx(&caps, &[("online_lookup", "false")]),
+        )
         .unwrap();
     assert!(caps.urls().is_empty());
     // Unresolved coordinates keep empty names (no "Unknown Country"/"XX" placeholder, #52).
@@ -347,17 +396,31 @@ fn reversegeo_city_radius_km() {
     let offline = [("offline_cache", "off"), ("online_lookup", "off")];
 
     let default = plugin.process(offshore(), &ctx(&caps, &offline)).unwrap();
-    assert_eq!(default.location.unwrap().city, None, "default 25 km does not reach");
+    assert_eq!(
+        default.location.unwrap().city,
+        None,
+        "default 25 km does not reach"
+    );
 
     let wide = plugin
-        .process(offshore(), &ctx(&caps, &[offline[0], offline[1], ("city_radius_km", "50")]))
+        .process(
+            offshore(),
+            &ctx(&caps, &[offline[0], offline[1], ("city_radius_km", "50")]),
+        )
         .unwrap();
     assert_eq!(wide.location.unwrap().city.as_deref(), Some("Langeoog"));
 
     let small = plugin
-        .process(with_location(doc("a.jpg"), 48.4706, 11.9381), &ctx(&caps, &[offline[0], offline[1], ("city_radius_km", "1")]))
+        .process(
+            with_location(doc("a.jpg"), 48.4706, 11.9381),
+            &ctx(&caps, &[offline[0], offline[1], ("city_radius_km", "1")]),
+        )
         .unwrap();
-    assert_eq!(small.location.unwrap().city.as_deref(), Some("Moosburg"), "a place within 1 km still resolves");
+    assert_eq!(
+        small.location.unwrap().city.as_deref(),
+        Some("Moosburg"),
+        "a place within 1 km still resolves"
+    );
 }
 
 // plugin-settings AC-4: reversegeo cache_precision sets the decimals of the cache key
@@ -366,7 +429,10 @@ fn reversegeo_cache_precision() {
     let plugin = ReverseGeoPlugin::new();
     let caps = Arc::new(RecordingCaps::default());
     plugin
-        .process(with_location(doc("a.jpg"), 48.1351, 11.582), &ctx(&caps, &[("cache_precision", "1")]))
+        .process(
+            with_location(doc("a.jpg"), 48.1351, 11.582),
+            &ctx(&caps, &[("cache_precision", "1")]),
+        )
         .unwrap();
     assert_eq!(caps.kv_reads(), vec!["geo:48.1:11.6".to_string()]);
 }
@@ -379,7 +445,10 @@ fn reversegeo_nominatim_url() {
     plugin
         .process(
             with_location(doc("a.jpg"), 0.0, 0.0),
-            &ctx(&caps, &[("nominatim_url", "https://geo.example.org/reverse")]),
+            &ctx(
+                &caps,
+                &[("nominatim_url", "https://geo.example.org/reverse")],
+            ),
         )
         .unwrap();
     assert!(caps.urls()[0].starts_with("https://geo.example.org/reverse?format=jsonv2&lat=0&lon=0"));
@@ -411,10 +480,17 @@ fn thumbnail_variants() {
     let out = plugin
         .process(
             doc(&src),
-            &ctx(&caps, &[("variants", "64,256,800,400"), ("output_dir", &out_dir)]),
+            &ctx(
+                &caps,
+                &[("variants", "64,256,800,400"), ("output_dir", &out_dir)],
+            ),
         )
         .unwrap();
-    let got: Vec<(String, u32)> = out.thumbnails.iter().map(|t| (t.size_label.clone(), t.width)).collect();
+    let got: Vec<(String, u32)> = out
+        .thumbnails
+        .iter()
+        .map(|t| (t.size_label.clone(), t.width))
+        .collect();
     assert_eq!(
         got,
         vec![
@@ -435,13 +511,19 @@ fn thumbnail_max_dimension() {
     let plugin = ThumbnailPlugin::new();
     let caps = Arc::new(RecordingCaps::default());
     let out = plugin
-        .process(doc(&src), &ctx(&caps, &[("max_dimension", "600"), ("output_dir", &out_dir)]))
+        .process(
+            doc(&src),
+            &ctx(&caps, &[("max_dimension", "600"), ("output_dir", &out_dir)]),
+        )
         .unwrap();
     let sizes: Vec<u32> = out.thumbnails.iter().map(|t| t.width).collect();
     assert_eq!(sizes, vec![128, 512]);
 
     let out = plugin
-        .process(doc(&src), &ctx(&caps, &[("max_dimension", "100"), ("output_dir", &out_dir)]))
+        .process(
+            doc(&src),
+            &ctx(&caps, &[("max_dimension", "100"), ("output_dir", &out_dir)]),
+        )
         .unwrap();
     let sizes: Vec<u32> = out.thumbnails.iter().map(|t| t.width).collect();
     assert_eq!(sizes, vec![100]);
@@ -476,7 +558,17 @@ fn thumbnail_quality() {
         let dir = temp_dir(&format!("thumb-q{}", q));
         let out_dir = dir.to_string_lossy().to_string();
         let out = plugin
-            .process(doc(&src), &ctx(&caps, &[("quality", q), ("variants", "512"), ("output_dir", &out_dir)]))
+            .process(
+                doc(&src),
+                &ctx(
+                    &caps,
+                    &[
+                        ("quality", q),
+                        ("variants", "512"),
+                        ("output_dir", &out_dir),
+                    ],
+                ),
+            )
             .unwrap();
         std::fs::metadata(&out.thumbnails[0].path).unwrap().len()
     };
@@ -490,7 +582,11 @@ impl VisionModel for DimModel {
         "dim-test-model"
     }
     fn analyze(&self, _image: &[u8], dim: usize) -> Result<AiInfo, String> {
-        Ok(AiInfo { tags: vec![], description: String::new(), embedding: Some(vec![2.0; dim]) })
+        Ok(AiInfo {
+            tags: vec![],
+            description: String::new(),
+            embedding: Some(vec![2.0; dim]),
+        })
     }
 }
 
@@ -501,7 +597,9 @@ fn ai_tagging_embedding_dim() {
     let path = write_file(&dir, "img.jpg", &[1, 2, 3]);
     let plugin = AiTaggingPlugin::with_model(Box::new(DimModel));
     let caps = Arc::new(RecordingCaps::default());
-    let out = plugin.process(doc(&path), &ctx(&caps, &[("embedding_dim", "128")])).unwrap();
+    let out = plugin
+        .process(doc(&path), &ctx(&caps, &[("embedding_dim", "128")]))
+        .unwrap();
     let emb = out.ai.unwrap().embedding.unwrap();
     assert_eq!(emb.len(), 128);
     let norm: f32 = emb.iter().map(|v| v * v).sum::<f32>().sqrt();
@@ -521,11 +619,19 @@ fn timeline_timezone() {
 
     let cases = [
         ("UTC", Utc.with_ymd_and_hms(2025, 7, 1, 12, 0, 0).unwrap()),
-        ("Europe/Berlin", Utc.with_ymd_and_hms(2025, 7, 1, 10, 0, 0).unwrap()),
-        ("+05:30", Utc.with_ymd_and_hms(2025, 7, 1, 6, 30, 0).unwrap()),
+        (
+            "Europe/Berlin",
+            Utc.with_ymd_and_hms(2025, 7, 1, 10, 0, 0).unwrap(),
+        ),
+        (
+            "+05:30",
+            Utc.with_ymd_and_hms(2025, 7, 1, 6, 30, 0).unwrap(),
+        ),
     ];
     for (tz, expected) in cases {
-        let out = plugin.process(d.clone(), &ctx(&caps, &[("timezone", tz)])).unwrap();
+        let out = plugin
+            .process(d.clone(), &ctx(&caps, &[("timezone", tz)]))
+            .unwrap();
         assert_eq!(out.timeline.unwrap().taken_at, Some(expected), "{}", tz);
     }
     assert!(caps.warnings().is_empty());
@@ -543,14 +649,29 @@ fn timeline_source_priority() {
     });
 
     let default = plugin.process(d.clone(), &ctx(&caps, &[])).unwrap();
-    assert_eq!(default.timeline.unwrap().resolution_source, "exif_datetime_original");
+    assert_eq!(
+        default.timeline.unwrap().resolution_source,
+        "exif_datetime_original"
+    );
 
     let out = plugin
-        .process(d, &ctx(&caps, &[("source_priority", "filename_timestamp, exif_datetime_original")]))
+        .process(
+            d,
+            &ctx(
+                &caps,
+                &[(
+                    "source_priority",
+                    "filename_timestamp, exif_datetime_original",
+                )],
+            ),
+        )
         .unwrap();
     let t = out.timeline.unwrap();
     assert_eq!(t.resolution_source, "filename_timestamp");
-    assert_eq!(t.taken_at, Some(Utc.with_ymd_and_hms(2025, 10, 25, 9, 49, 18).unwrap()));
+    assert_eq!(
+        t.taken_at,
+        Some(Utc.with_ymd_and_hms(2025, 10, 25, 9, 49, 18).unwrap())
+    );
 }
 
 fn weather_doc() -> UnifiedDocument {
@@ -570,9 +691,16 @@ fn weather_endpoint() {
     let plugin = WeatherEnrichPlugin::new();
     let caps = Arc::new(RecordingCaps::default());
     plugin
-        .process(weather_doc(), &ctx(&caps, &[("endpoint", "https://weather.example.org/v1/archive")]))
+        .process(
+            weather_doc(),
+            &ctx(
+                &caps,
+                &[("endpoint", "https://weather.example.org/v1/archive")],
+            ),
+        )
         .unwrap();
-    assert!(caps.urls()[0].starts_with("https://weather.example.org/v1/archive?latitude=52.52&longitude=13.40"));
+    assert!(caps.urls()[0]
+        .starts_with("https://weather.example.org/v1/archive?latitude=52.52&longitude=13.40"));
 }
 
 // plugin-settings AC-4: weather-enrich coordinate_precision sets request and cache-key decimals
@@ -580,8 +708,13 @@ fn weather_endpoint() {
 fn weather_coordinate_precision() {
     let plugin = WeatherEnrichPlugin::new();
     let caps = Arc::new(RecordingCaps::default());
-    plugin.process(weather_doc(), &ctx(&caps, &[("coordinate_precision", "1")])).unwrap();
-    assert_eq!(caps.kv_reads(), vec!["weather:52.5:13.4:2025-07-01-12".to_string()]);
+    plugin
+        .process(weather_doc(), &ctx(&caps, &[("coordinate_precision", "1")]))
+        .unwrap();
+    assert_eq!(
+        caps.kv_reads(),
+        vec!["weather:52.5:13.4:2025-07-01-12".to_string()]
+    );
     assert!(caps.urls()[0].contains("latitude=52.5&longitude=13.4&"));
 }
 
@@ -592,12 +725,25 @@ impl OcrEngine for TwoRegionEngine {
         "two-region-test-engine"
     }
     fn recognize(&self, _image: &[u8]) -> Result<OcrInfo, String> {
-        let bbox = BoundingBox { x: 0.1, y: 0.1, width: 0.5, height: 0.1 };
+        let bbox = BoundingBox {
+            x: 0.1,
+            y: 0.1,
+            width: 0.5,
+            height: 0.1,
+        };
         Ok(OcrInfo {
             combined_text: "high low".into(),
             regions: vec![
-                TextRegion { text: "high".into(), confidence: 0.9, bbox: bbox.clone() },
-                TextRegion { text: "low".into(), confidence: 0.5, bbox },
+                TextRegion {
+                    text: "high".into(),
+                    confidence: 0.9,
+                    bbox: bbox.clone(),
+                },
+                TextRegion {
+                    text: "low".into(),
+                    confidence: 0.5,
+                    bbox,
+                },
             ],
             primary_language: Some("en".into()),
         })
@@ -615,7 +761,12 @@ impl FaceDetector for TwoFaceDetector {
             .iter()
             .map(|(id, c)| DetectedFace {
                 id: id.to_string(),
-                bbox: BoundingBox { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
+                bbox: BoundingBox {
+                    x: 0.1,
+                    y: 0.1,
+                    width: 0.2,
+                    height: 0.2,
+                },
                 confidence: *c,
                 landmarks: None,
                 embedding: None,
@@ -632,9 +783,13 @@ fn plain_file() -> String {
 }
 
 fn privacy_doc(dir: &Path) -> UnifiedDocument {
-    let img = image::RgbImage::from_fn(64, 48, |x, y| image::Rgb([(x * 4) as u8, (y * 5) as u8, 128]));
+    let img = image::RgbImage::from_fn(64, 48, |x, y| {
+        image::Rgb([(x * 4) as u8, (y * 5) as u8, 128])
+    });
     let mut jpeg = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new(&mut jpeg).encode_image(&img).unwrap();
+    image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+        .encode_image(&img)
+        .unwrap();
     let src = write_file(dir, "src.jpg", &jpeg);
     let mut d = with_location(doc(&src), 52.518624, 13.376198);
     d.metadata = Some(MetadataInfo {
@@ -671,14 +826,25 @@ fn privacy_redact_keys() {
         )
         .unwrap();
     let p = out.privacy.unwrap();
-    assert!(p.applied_rules.contains(&"redacted_2_faces_via_blackout".to_string()));
-    assert!(p.applied_rules.contains(&"fuzzed_gps_precision_1_decimals".to_string()));
+    assert!(p
+        .applied_rules
+        .contains(&"redacted_2_faces_via_blackout".to_string()));
+    assert!(p
+        .applied_rules
+        .contains(&"fuzzed_gps_precision_1_decimals".to_string()));
     assert_eq!(out.location.unwrap().latitude, Some(52.5));
-    assert!(out.metadata.unwrap().raw_tags.contains_key("CameraSerialNumber"));
+    assert!(out
+        .metadata
+        .unwrap()
+        .raw_tags
+        .contains_key("CameraSerialNumber"));
     assert!(p.redacted_image_path.unwrap().starts_with(&out_dir));
 
     let out = plugin
-        .process(privacy_doc(&dir), &ctx(&caps, &[("redact_faces", "false"), ("fuzz_gps", "false")]))
+        .process(
+            privacy_doc(&dir),
+            &ctx(&caps, &[("redact_faces", "false"), ("fuzz_gps", "false")]),
+        )
         .unwrap();
     let p = out.privacy.unwrap();
     assert_eq!(p.faces_redacted_count, 0);
@@ -688,15 +854,23 @@ fn privacy_redact_keys() {
     let render = |bs: &str| {
         let o = dir.join(format!("bs{}", bs)).to_string_lossy().to_string();
         let out = plugin
-            .process(privacy_doc(&dir), &ctx(&caps, &[("block_size", bs), ("output_dir", &o)]))
+            .process(
+                privacy_doc(&dir),
+                &ctx(&caps, &[("block_size", bs), ("output_dir", &o)]),
+            )
             .unwrap();
         std::fs::read(out.privacy.unwrap().redacted_image_path.unwrap()).unwrap()
     };
     assert_ne!(render("2"), render("64"));
 
     // blur_sigma is parsed (clamped) but has no effect yet, see #22
-    plugin.process(privacy_doc(&dir), &ctx(&caps, &[("blur_sigma", "500")])).unwrap();
-    assert!(caps.warnings().iter().any(|w| w.contains("'blur_sigma' out of range")));
+    plugin
+        .process(privacy_doc(&dir), &ctx(&caps, &[("blur_sigma", "500")]))
+        .unwrap();
+    assert!(caps
+        .warnings()
+        .iter()
+        .any(|w| w.contains("'blur_sigma' out of range")));
 }
 
 // ---------------------------------------------------------------------------
@@ -708,12 +882,18 @@ fn privacy_redact_keys() {
 fn defaults_match_previous_behaviour() {
     assert_eq!(
         MetadataSettings::default(),
-        MetadataSettings { makernote_max_length: 512, xmp_max_value_length: 512 }
+        MetadataSettings {
+            makernote_max_length: 512,
+            xmp_max_value_length: 512
+        }
     );
 
     let t = ThumbnailSettings::default();
     assert_eq!(t.effective_sizes(), vec![128, 512, 1024]);
-    assert_eq!(flagme_plugin_thumbnail::size_labels(&t.effective_sizes()), vec!["small", "medium", "large"]);
+    assert_eq!(
+        flagme_plugin_thumbnail::size_labels(&t.effective_sizes()),
+        vec!["small", "medium", "large"]
+    );
     assert_eq!(t.output_dir, "cache/thumbnails");
     assert_eq!(t.quality, None);
 
@@ -721,7 +901,10 @@ fn defaults_match_previous_behaviour() {
     assert!(r.offline_cache && r.offline_lookup && r.online_lookup);
     // city_radius_km changed with ADR 0006: maximum distance to the nearest GeoNames place.
     assert_eq!((r.city_radius_km, r.cache_precision), (25, 3));
-    assert_eq!(r.nominatim_url, "https://nominatim.openstreetmap.org/reverse");
+    assert_eq!(
+        r.nominatim_url,
+        "https://nominatim.openstreetmap.org/reverse"
+    );
     assert_eq!(r.accept_language, "en");
 
     // With the default radius a point in Berlin resolves offline to Berlin.
@@ -735,14 +918,26 @@ fn defaults_match_previous_behaviour() {
     assert_eq!(out.location.unwrap().city.as_deref(), Some("Berlin"));
 
     let caps = Arc::new(RecordingCaps::default());
-    let w = WeatherEnrichPlugin::new().process(weather_doc(), &ctx(&caps, &[])).unwrap();
-    assert!(w.weather.is_none(), "no measured data, no estimate (ADR 0002)");
-    assert_eq!(caps.kv_reads(), vec!["weather:52.52:13.40:2025-07-01-12".to_string()]);
-    assert!(caps.urls()[0].starts_with("https://archive-api.open-meteo.com/v1/archive?latitude=52.52&longitude=13.40&"));
+    let w = WeatherEnrichPlugin::new()
+        .process(weather_doc(), &ctx(&caps, &[]))
+        .unwrap();
+    assert!(
+        w.weather.is_none(),
+        "no measured data, no estimate (ADR 0002)"
+    );
+    assert_eq!(
+        caps.kv_reads(),
+        vec!["weather:52.52:13.40:2025-07-01-12".to_string()]
+    );
+    assert!(caps.urls()[0].starts_with(
+        "https://archive-api.open-meteo.com/v1/archive?latitude=52.52&longitude=13.40&"
+    ));
 
     assert_eq!(DuplicateSettings::default().phash_threshold, 0);
     let caps = Arc::new(RecordingCaps::default());
-    DuplicatePlugin::new().process(doc("missing.jpg"), &ctx(&caps, &[])).unwrap();
+    DuplicatePlugin::new()
+        .process(doc("missing.jpg"), &ctx(&caps, &[]))
+        .unwrap();
     assert!(!caps.kv_keys().contains(&PHASH_INDEX_KEY.to_string()));
 
     assert_eq!(TimelineSettings::default().source_priority.len(), 6);
@@ -751,8 +946,10 @@ fn defaults_match_previous_behaviour() {
     assert_eq!(OcrSettings::default().min_confidence, 0.5);
     assert_eq!(FaceDetectionSettings::default().min_confidence, 0.0);
     let p = PrivacySettings::default();
-    assert_eq!((p.block_size, p.gps_decimal_places, p.output_dir.as_str()), (16, 2, "cache/thumbnails"));
-
+    assert_eq!(
+        (p.block_size, p.gps_decimal_places, p.output_dir.as_str()),
+        (16, 2, "cache/thumbnails")
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -776,7 +973,13 @@ fn unsupported_value_warns() {
     let caps = Arc::new(RecordingCaps::default());
     let settings = map(&[("device", "mps")]);
     let mut r = SettingsReader::from_parts("test-plugin", &settings, caps.as_ref());
-    let device = r.choice("device", &[], &[(&["cpu"], TestDevice::Cpu)], &["mps", "cuda"], TestDevice::Cpu);
+    let device = r.choice(
+        "device",
+        &[],
+        &[(&["cpu"], TestDevice::Cpu)],
+        &["mps", "cuda"],
+        TestDevice::Cpu,
+    );
     r.finish();
     assert_eq!(device, TestDevice::Cpu);
     assert_eq!(
@@ -795,10 +998,14 @@ fn duplicate_phash_threshold() {
     let dir = temp_dir("dup");
     let encode = |img: &image::RgbImage| {
         let mut out = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90).encode_image(img).unwrap();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
+            .encode_image(img)
+            .unwrap();
         out
     };
-    let base = image::RgbImage::from_fn(90, 80, |x, y| image::Rgb([(x * 2 + y) as u8, (y * 3) as u8, 100]));
+    let base = image::RgbImage::from_fn(90, 80, |x, y| {
+        image::Rgb([(x * 2 + y) as u8, (y * 3) as u8, 100])
+    });
     let mut edited = base.clone();
     for y in 0..40 {
         for x in 0..30 {
@@ -823,7 +1030,12 @@ fn duplicate_phash_threshold() {
         let mut second = doc(&p2);
         second.id = "second".into();
         plugin.process(first, &c).unwrap();
-        plugin.process(second, &c).unwrap().duplicate.unwrap().duplicates
+        plugin
+            .process(second, &c)
+            .unwrap()
+            .duplicate
+            .unwrap()
+            .duplicates
     };
 
     assert_eq!(run(distance), vec!["first".to_string()]);
@@ -900,17 +1112,53 @@ plugins:
 fn parse_warnings(plugin: &str, settings: &HashMap<String, String>) -> Vec<String> {
     let caps = RecordingCaps::default();
     match plugin {
-        "metadata" => drop(MetadataSettings::parse(&Default::default(), settings, &caps)),
-        "image-convert" => drop(ImageConvertSettings::parse(&Default::default(), settings, &caps)),
-        "reversegeo" => drop(ReverseGeoSettings::parse(&Default::default(), settings, &caps)),
-        "countryflag" => drop(CountryFlagSettings::parse(&Default::default(), settings, &caps)),
-        "thumbnail" => drop(ThumbnailSettings::parse(&Default::default(), settings, &caps)),
-        "ai-tagging" => drop(AiTaggingSettings::parse(&Default::default(), settings, &caps)),
-        "duplicate" => drop(DuplicateSettings::parse(&Default::default(), settings, &caps)),
-        "timeline" => drop(TimelineSettings::parse(&Default::default(), settings, &caps)),
+        "metadata" => drop(MetadataSettings::parse(
+            &Default::default(),
+            settings,
+            &caps,
+        )),
+        "image-convert" => drop(ImageConvertSettings::parse(
+            &Default::default(),
+            settings,
+            &caps,
+        )),
+        "reversegeo" => drop(ReverseGeoSettings::parse(
+            &Default::default(),
+            settings,
+            &caps,
+        )),
+        "countryflag" => drop(CountryFlagSettings::parse(
+            &Default::default(),
+            settings,
+            &caps,
+        )),
+        "thumbnail" => drop(ThumbnailSettings::parse(
+            &Default::default(),
+            settings,
+            &caps,
+        )),
+        "ai-tagging" => drop(AiTaggingSettings::parse(
+            &Default::default(),
+            settings,
+            &caps,
+        )),
+        "duplicate" => drop(DuplicateSettings::parse(
+            &Default::default(),
+            settings,
+            &caps,
+        )),
+        "timeline" => drop(TimelineSettings::parse(
+            &Default::default(),
+            settings,
+            &caps,
+        )),
         "weather-enrich" => drop(WeatherSettings::parse(&Default::default(), settings, &caps)),
         "ocr-text" => drop(OcrSettings::parse(&Default::default(), settings, &caps)),
-        "face-detection" => drop(FaceDetectionSettings::parse(&Default::default(), settings, &caps)),
+        "face-detection" => drop(FaceDetectionSettings::parse(
+            &Default::default(),
+            settings,
+            &caps,
+        )),
         "privacy-redact" => drop(PrivacySettings::parse(&Default::default(), settings, &caps)),
         other => panic!("unknown plugin {}", other),
     }
@@ -939,7 +1187,13 @@ fn profiles_have_no_unknown_keys() {
 
 /// Every settings key per plugin with a valid sample value.
 const ALL_KEYS: &[(&str, &[(&str, &str)])] = &[
-    ("metadata", &[("makernote_max_length", "1024"), ("xmp_max_value_length", "1024")]),
+    (
+        "metadata",
+        &[
+            ("makernote_max_length", "1024"),
+            ("xmp_max_value_length", "1024"),
+        ],
+    ),
     (
         "reversegeo",
         &[
@@ -955,20 +1209,50 @@ const ALL_KEYS: &[(&str, &[(&str, &str)])] = &[
     ("countryflag", &[]),
     (
         "thumbnail",
-        &[("variants", "128,256"), ("max_dimension", "1024"), ("quality", "80"), ("output_dir", "cache/t")],
+        &[
+            ("variants", "128,256"),
+            ("max_dimension", "1024"),
+            ("quality", "80"),
+            ("output_dir", "cache/t"),
+        ],
     ),
     (
         "ai-tagging",
-        &[("model", "clip"), ("model_tier", "heavy"), ("embedding_dim", "256"), ("device", "cpu")],
+        &[
+            ("model", "clip"),
+            ("model_tier", "heavy"),
+            ("embedding_dim", "256"),
+            ("device", "cpu"),
+        ],
     ),
     ("duplicate", &[("phash_threshold", "8")]),
-    ("timeline", &[("timezone", "Europe/Berlin"), ("source_priority", "exif_datetime_original")]),
+    (
+        "timeline",
+        &[
+            ("timezone", "Europe/Berlin"),
+            ("source_priority", "exif_datetime_original"),
+        ],
+    ),
     (
         "weather-enrich",
-        &[("endpoint", "https://w.example.org/a"), ("coordinate_precision", "3"), ("offline_fallback", "false")],
+        &[
+            ("endpoint", "https://w.example.org/a"),
+            ("coordinate_precision", "3"),
+            ("offline_fallback", "false"),
+        ],
     ),
-    ("ocr-text", &[("engine", "tesseract"), ("min_confidence", "0.5")]),
-    ("face-detection", &[("tier", "heavy"), ("min_confidence", "0.5"), ("device", "cpu")]),
+    (
+        "ocr-text",
+        &[("engine", "tesseract"), ("min_confidence", "0.5")],
+    ),
+    (
+        "face-detection",
+        &[
+            ("tier", "heavy"),
+            ("min_confidence", "0.5"),
+            ("device", "cpu"),
+        ],
+    ),
     (
         "privacy-redact",
         &[
@@ -991,19 +1275,27 @@ fn readmes_list_all_keys() {
         // Engine-selecting keys are known but "not supported yet" (ADR 0002); no key may be unknown or invalid.
         let w = parse_warnings(plugin, &map(keys));
         assert!(
-            w.iter().all(|m| m.contains("is not supported yet") && (m.contains("ADR 0002") || m.contains("ADR 0009") || m.contains("ADR 0010"))),
+            w.iter().all(|m| m.contains("is not supported yet")
+                && (m.contains("ADR 0002") || m.contains("ADR 0009") || m.contains("ADR 0010"))),
             "{}: {:?}",
             plugin,
             w
         );
 
-        let readme = std::fs::read_to_string(repo_root().join("plugins").join(plugin).join("README.md")).unwrap();
+        let readme =
+            std::fs::read_to_string(repo_root().join("plugins").join(plugin).join("README.md"))
+                .unwrap();
         let section = readme
             .split("### 2.2 `settings`")
             .nth(1)
             .unwrap_or_else(|| panic!("{}: README has no settings section", plugin));
         for (key, _) in *keys {
-            assert!(section.contains(&format!("`{}`", key)), "{}: key `{}` missing in README §2.2", plugin, key);
+            assert!(
+                section.contains(&format!("`{}`", key)),
+                "{}: key `{}` missing in README §2.2",
+                plugin,
+                key
+            );
         }
     }
 }

@@ -29,7 +29,12 @@ pub fn generation(version: &str, settings: &HashMap<String, String>) -> String {
         hasher.update(value.as_bytes());
         hasher.update(b"\n");
     }
-    hasher.finalize().iter().take(8).map(|b| format!("{:02x}", b)).collect()
+    hasher
+        .finalize()
+        .iter()
+        .take(8)
+        .map(|b| format!("{:02x}", b))
+        .collect()
 }
 
 /// The `kv_store` table of one database.
@@ -40,7 +45,9 @@ pub struct KvStore {
 
 impl KvStore {
     pub fn new(db_path: impl Into<String>) -> Self {
-        Self { db_path: db_path.into() }
+        Self {
+            db_path: db_path.into(),
+        }
     }
 
     pub fn db_path(&self) -> &str {
@@ -65,7 +72,12 @@ impl KvStore {
     }
 
     /// Value of `key` for `plugin` if it was written in `generation`.
-    pub fn get(&self, plugin: &str, generation: &str, key: &str) -> rusqlite::Result<Option<String>> {
+    pub fn get(
+        &self,
+        plugin: &str,
+        generation: &str,
+        key: &str,
+    ) -> rusqlite::Result<Option<String>> {
         open_connection(&self.db_path, Access::Read)?
             .query_row(
                 "SELECT value FROM kv_store WHERE plugin = ?1 AND key = ?2 AND generation = ?3",
@@ -76,7 +88,13 @@ impl KvStore {
     }
 
     /// Stores `value` under `key` for `plugin` in `generation` (insert or replace), in one transaction.
-    pub fn set(&self, plugin: &str, generation: &str, key: &str, value: &str) -> rusqlite::Result<()> {
+    pub fn set(
+        &self,
+        plugin: &str,
+        generation: &str,
+        key: &str,
+        value: &str,
+    ) -> rusqlite::Result<()> {
         let mut conn = open_connection(&self.db_path, Access::ReadWrite)?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute(
@@ -89,8 +107,10 @@ impl KvStore {
 
     /// Deletes the entries of `plugin` from other generations; returns how many.
     pub fn prune(&self, plugin: &str, generation: &str) -> rusqlite::Result<usize> {
-        open_connection(&self.db_path, Access::ReadWrite)?
-            .execute("DELETE FROM kv_store WHERE plugin = ?1 AND generation != ?2", params![plugin, generation])
+        open_connection(&self.db_path, Access::ReadWrite)?.execute(
+            "DELETE FROM kv_store WHERE plugin = ?1 AND generation != ?2",
+            params![plugin, generation],
+        )
     }
 
     /// Deletes all entries, or those of one plugin; returns how many.
@@ -113,20 +133,31 @@ pub struct KvScope {
 
 impl KvScope {
     pub fn new(store: KvStore, plugin: impl Into<String>, generation: impl Into<String>) -> Self {
-        Self { store, plugin: plugin.into(), generation: generation.into() }
+        Self {
+            store,
+            plugin: plugin.into(),
+            generation: generation.into(),
+        }
     }
 
     pub fn get(&self, key: &str) -> PluginResult<Option<String>> {
         check_key(key)?;
-        self.store.get(&self.plugin, &self.generation, key).map_err(|e| self.error(e))
+        self.store
+            .get(&self.plugin, &self.generation, key)
+            .map_err(|e| self.error(e))
     }
 
     pub fn set(&self, key: &str, value: &str) -> PluginResult<()> {
         check_key(key)?;
         if value.len() > KV_MAX_VALUE_BYTES {
-            return Err(PluginError::Io(format!("kv: value longer than {} bytes", KV_MAX_VALUE_BYTES)));
+            return Err(PluginError::Io(format!(
+                "kv: value longer than {} bytes",
+                KV_MAX_VALUE_BYTES
+            )));
         }
-        self.store.set(&self.plugin, &self.generation, key, value).map_err(|e| self.error(e))
+        self.store
+            .set(&self.plugin, &self.generation, key, value)
+            .map_err(|e| self.error(e))
     }
 
     fn error(&self, e: rusqlite::Error) -> PluginError {
@@ -144,7 +175,10 @@ impl KvScope {
 
 fn check_key(key: &str) -> PluginResult<()> {
     if key.len() > KV_MAX_KEY_BYTES {
-        return Err(PluginError::Io(format!("kv: key longer than {} bytes", KV_MAX_KEY_BYTES)));
+        return Err(PluginError::Io(format!(
+            "kv: key longer than {} bytes",
+            KV_MAX_KEY_BYTES
+        )));
     }
     Ok(())
 }

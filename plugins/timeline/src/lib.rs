@@ -31,8 +31,14 @@ impl TimeZoneSetting {
     pub fn to_utc(&self, naive: NaiveDateTime) -> Option<DateTime<Utc>> {
         match self {
             Self::Utc => Some(DateTime::<Utc>::from_naive_utc_and_offset(naive, Utc)),
-            Self::Fixed(off) => off.from_local_datetime(&naive).earliest().map(|d| d.with_timezone(&Utc)),
-            Self::Iana(tz) => tz.from_local_datetime(&naive).earliest().map(|d| d.with_timezone(&Utc)),
+            Self::Fixed(off) => off
+                .from_local_datetime(&naive)
+                .earliest()
+                .map(|d| d.with_timezone(&Utc)),
+            Self::Iana(tz) => tz
+                .from_local_datetime(&naive)
+                .earliest()
+                .map(|d| d.with_timezone(&Utc)),
         }
     }
 }
@@ -42,7 +48,10 @@ fn parse_offset(v: &str) -> Option<FixedOffset> {
     let digits: String = v[1..].chars().filter(|c| c.is_ascii_digit()).collect();
     let (h, m) = match digits.len() {
         1 | 2 => (digits.parse::<i32>().ok()?, 0),
-        4 => (digits[0..2].parse::<i32>().ok()?, digits[2..4].parse::<i32>().ok()?),
+        4 => (
+            digits[0..2].parse::<i32>().ok()?,
+            digits[2..4].parse::<i32>().ok()?,
+        ),
         _ => return None,
     };
     if h > 14 || m > 59 {
@@ -82,7 +91,9 @@ impl TimeSource {
                 "Exif.DateTimeOriginal",
                 "Exif.Date/Time Original",
             ],
-            Self::ExifDateTimeDigitized => &["Exif.Photo.DateTimeDigitized", "Exif.DateTimeDigitized"],
+            Self::ExifDateTimeDigitized => {
+                &["Exif.Photo.DateTimeDigitized", "Exif.DateTimeDigitized"]
+            }
             Self::ExifDateTime => &["Exif.Image.DateTime", "Exif.DateTime"],
             Self::XmpCreateDate => &["XMP.xmp.CreateDate"],
             Self::FilenameTimestamp | Self::FilesystemModifiedTime => &[],
@@ -100,12 +111,21 @@ pub const DEFAULT_SOURCE_PRIORITY: &[TimeSource] = &[
 ];
 
 const SOURCE_OPTIONS: &[(&[&str], TimeSource)] = &[
-    (&["exif_datetime_original"], TimeSource::ExifDateTimeOriginal),
-    (&["exif_datetime_digitized"], TimeSource::ExifDateTimeDigitized),
+    (
+        &["exif_datetime_original"],
+        TimeSource::ExifDateTimeOriginal,
+    ),
+    (
+        &["exif_datetime_digitized"],
+        TimeSource::ExifDateTimeDigitized,
+    ),
     (&["exif_datetime"], TimeSource::ExifDateTime),
     (&["xmp_create_date"], TimeSource::XmpCreateDate),
     (&["filename_timestamp"], TimeSource::FilenameTimestamp),
-    (&["filesystem_modified_time"], TimeSource::FilesystemModifiedTime),
+    (
+        &["filesystem_modified_time"],
+        TimeSource::FilesystemModifiedTime,
+    ),
 ];
 
 /// `resolution_source` when no source yields a capture time (ADR 0002: no invented time).
@@ -142,7 +162,11 @@ impl PluginSettings for TimelineSettings {
                 "UTC",
                 TimeZoneSetting::parse,
             ),
-            source_priority: r.list_choice("source_priority", SOURCE_OPTIONS, &base.source_priority),
+            source_priority: r.list_choice(
+                "source_priority",
+                SOURCE_OPTIONS,
+                &base.source_priority,
+            ),
         }
     }
 }
@@ -150,6 +174,12 @@ impl PluginSettings for TimelineSettings {
 /// Timeline normalization plugin with deterministic timestamp conflict resolution.
 pub struct TimelinePlugin {
     settings: SettingsCache<TimelineSettings>,
+}
+
+impl Default for TimelinePlugin {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl TimelinePlugin {
@@ -248,7 +278,11 @@ impl Plugin for TimelinePlugin {
         env!("CARGO_PKG_VERSION")
     }
 
-    fn process(&self, mut doc: UnifiedDocument, ctx: &PluginContext) -> PluginResult<UnifiedDocument> {
+    fn process(
+        &self,
+        mut doc: UnifiedDocument,
+        ctx: &PluginContext,
+    ) -> PluginResult<UnifiedDocument> {
         let settings = self.settings.get_or_parse(ctx);
         let now = Utc::now();
 
@@ -299,7 +333,10 @@ impl Plugin for TimelinePlugin {
 
         ctx.capabilities.log(
             "info",
-            &format!("Timeline resolved via '{}': {:?}", resolution_source, taken_at),
+            &format!(
+                "Timeline resolved via '{}': {:?}",
+                resolution_source, taken_at
+            ),
         );
 
         doc.timeline = Some(TimelineInfo {

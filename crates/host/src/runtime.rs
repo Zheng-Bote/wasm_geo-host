@@ -1,9 +1,9 @@
 use crate::capabilities::CapabilityManager;
 use crate::component::{CacheStats, ComponentEngine, HostState, MediaPluginPre};
 use crate::config::{AppConfig, ResourceLimits};
+use crate::kv::{KvScope, KvStore};
 use flagme_sdk::{PluginError, PluginResult, UnifiedDocument};
 use std::collections::{HashMap, HashSet};
-use crate::kv::{KvScope, KvStore};
 use std::sync::{Arc, Mutex};
 
 /// A plugin loaded from its Wasm component.
@@ -57,9 +57,10 @@ impl PluginRuntime {
             );
             let path = config.component_path(name);
             let pre = engine.load(&path)?;
-            let (component_name, version) = engine
-                .component_identity(&pre, &limits)
-                .map_err(|e| anyhow::anyhow!("plugin '{}': cannot query name/version: {}", name, e))?;
+            let (component_name, version) =
+                engine.component_identity(&pre, &limits).map_err(|e| {
+                    anyhow::anyhow!("plugin '{}': cannot query name/version: {}", name, e)
+                })?;
             if component_name != *name {
                 anyhow::bail!(
                     "component '{}' is plugin '{}', but is configured as '{}'",
@@ -70,15 +71,27 @@ impl PluginRuntime {
             }
             tracing::debug!(plugin = %name, version = %version, path = %path.display(), "Loaded plugin component");
             let kv_generation = crate::kv::generation(&version, &cfg.settings);
-            plugins.insert(name.clone(), LoadedPlugin { pre, version, limits, kv_generation });
+            plugins.insert(
+                name.clone(),
+                LoadedPlugin {
+                    pre,
+                    version,
+                    limits,
+                    kv_generation,
+                },
+            );
         }
         let kv = KvStore::new(config.database_path.clone());
         if kv.is_available() {
             for (name, plugin) in &plugins {
                 match kv.prune(name, &plugin.kv_generation) {
                     Ok(0) => {}
-                    Ok(n) => tracing::info!(plugin = %name, removed = n, "Removed kv entries of an earlier version or other settings"),
-                    Err(e) => tracing::warn!(plugin = %name, error = %e, "Cannot remove outdated kv entries"),
+                    Ok(n) => {
+                        tracing::info!(plugin = %name, removed = n, "Removed kv entries of an earlier version or other settings")
+                    }
+                    Err(e) => {
+                        tracing::warn!(plugin = %name, error = %e, "Cannot remove outdated kv entries")
+                    }
                 }
             }
         }
@@ -94,9 +107,16 @@ impl PluginRuntime {
 
     /// Executes a plugin by name against a document within its capability sandbox.
     /// Disabled plugins return the document unchanged.
-    pub fn execute_plugin(&self, name: &str, doc: UnifiedDocument) -> PluginResult<UnifiedDocument> {
+    pub fn execute_plugin(
+        &self,
+        name: &str,
+        doc: UnifiedDocument,
+    ) -> PluginResult<UnifiedDocument> {
         let Some(cfg) = self.config.plugins.get(name) else {
-            return Err(PluginError::ProcessingFailed(format!("Plugin '{}' not found", name)));
+            return Err(PluginError::ProcessingFailed(format!(
+                "Plugin '{}' not found",
+                name
+            )));
         };
         if !cfg.enabled {
             tracing::info!(plugin = %name, "Skipping disabled plugin");

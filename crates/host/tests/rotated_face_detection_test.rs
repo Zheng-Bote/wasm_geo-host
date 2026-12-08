@@ -12,11 +12,15 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 fn format_fx(name: &str) -> PathBuf {
-    common::repo_root().join("crates/host/tests/fixtures/formats").join(name)
+    common::repo_root()
+        .join("crates/host/tests/fixtures/formats")
+        .join(name)
 }
 
 fn face_fx(name: &str) -> PathBuf {
-    common::repo_root().join("crates/host/tests/fixtures/faces").join(name)
+    common::repo_root()
+        .join("crates/host/tests/fixtures/faces")
+        .join(name)
 }
 
 fn doc(id: &str, path: &Path) -> UnifiedDocument {
@@ -50,14 +54,25 @@ fn profile_config(profile: &str, out: &Path) -> AppConfig {
         .get_mut("image-convert")
         .unwrap()
         .settings
-        .insert("output_dir".to_string(), out.join("working").to_string_lossy().to_string());
+        .insert(
+            "output_dir".to_string(),
+            out.join("working").to_string_lossy().to_string(),
+        );
     let pr = cfg.plugins.get_mut("privacy-redact").unwrap();
-    pr.settings.insert("output_dir".to_string(), out.join("redacted").to_string_lossy().to_string());
+    pr.settings.insert(
+        "output_dir".to_string(),
+        out.join("redacted").to_string_lossy().to_string(),
+    );
     // Disable plate redaction here because ocr-text is intentionally omitted from this focused pipeline.
-    pr.settings.insert("redact_plates".to_string(), "false".to_string());
+    pr.settings
+        .insert("redact_plates".to_string(), "false".to_string());
     let th = cfg.plugins.get_mut("thumbnail").unwrap();
-    th.settings.insert("output_dir".to_string(), out.join("thumbs").to_string_lossy().to_string());
-    th.settings.insert("variants".to_string(), "256".to_string());
+    th.settings.insert(
+        "output_dir".to_string(),
+        out.join("thumbs").to_string_lossy().to_string(),
+    );
+    th.settings
+        .insert("variants".to_string(), "256".to_string());
     th.settings.insert("format".to_string(), "jpeg".to_string());
     cfg
 }
@@ -93,18 +108,30 @@ fn test_ac1_ac2_all_profiles_redact_rot90_fixtures_and_thumbnails() {
 
     // Reference: faces YuNet finds in upright apollo11.heic using config.yaml.
     let ref_rt = PluginRuntime::new(profile_config("config.yaml", &out.join("ref"))).unwrap();
-    let ref_doc = ref_rt.execute_plugin("image-convert", doc("ref", &format_fx("apollo11.heic"))).unwrap();
+    let ref_doc = ref_rt
+        .execute_plugin("image-convert", doc("ref", &format_fx("apollo11.heic")))
+        .unwrap();
     let ref_doc = ref_rt.execute_plugin("face-detection", ref_doc).unwrap();
     let ref_faces = ref_doc.faces.expect("reference faces").faces;
-    assert_eq!(ref_faces.len(), 3, "upright apollo11.heic must have 3 faces");
+    assert_eq!(
+        ref_faces.len(),
+        3,
+        "upright apollo11.heic must have 3 faces"
+    );
 
     // Every profile has its own min_confidence (0.80, 0.85, or default 0.0) and style.
     for profile in common::PROFILES {
         let pdir = out.join(profile.replace('.', "_"));
         let rt = PluginRuntime::new(profile_config(profile, &pdir)).unwrap();
-        for name in ["apollo11-rot90.jpg", "apollo11-rot90.heic", "apollo11-rot90.avif"] {
+        for name in [
+            "apollo11-rot90.jpg",
+            "apollo11-rot90.heic",
+            "apollo11-rot90.avif",
+        ] {
             let id = format!("{}_{}", profile.replace('.', "_"), name.replace('.', "_"));
-            let d = rt.execute_plugin("image-convert", doc(&id, &format_fx(name))).unwrap();
+            let d = rt
+                .execute_plugin("image-convert", doc(&id, &format_fx(name)))
+                .unwrap();
             let working_path = d.working_image.clone().expect("working image").path;
             let start = Instant::now();
             let d = rt.execute_plugin("face-detection", d).unwrap();
@@ -132,8 +159,20 @@ fn test_ac1_ac2_all_profiles_redact_rot90_fixtures_and_thumbnails() {
 
             let d = rt.execute_plugin("privacy-redact", d).unwrap();
             let privacy = d.privacy.clone().expect("privacy");
-            assert_eq!(privacy.face_redaction, Some(FaceRedaction::Applied), "{} / {}", profile, name);
-            assert_eq!(privacy.faces_redacted_count, ref_faces.len(), "{} / {}", profile, name);
+            assert_eq!(
+                privacy.face_redaction,
+                Some(FaceRedaction::Applied),
+                "{} / {}",
+                profile,
+                name
+            );
+            assert_eq!(
+                privacy.faces_redacted_count,
+                ref_faces.len(),
+                "{} / {}",
+                profile,
+                name
+            );
             let redacted_path = privacy.redacted_image_path.expect("redacted image");
 
             let working = image::open(&working_path).unwrap().to_rgb8();
@@ -141,15 +180,26 @@ fn test_ac1_ac2_all_profiles_redact_rot90_fixtures_and_thumbnails() {
             assert_eq!(working.dimensions(), (503, 640));
             for f in &faces {
                 let diff = box_diff(&working, &redacted, &f.bbox);
-                assert!(diff > 10.0, "{} / {}: face {} not redacted (diff={:.2})", profile, name, f.id, diff);
+                assert!(
+                    diff > 10.0,
+                    "{} / {}: face {} not redacted (diff={:.2})",
+                    profile,
+                    name,
+                    f.id,
+                    diff
+                );
             }
 
             // AC-2: thumbnail comes from the redacted image, not the unredacted working image.
             let d = rt.execute_plugin("thumbnail", d).unwrap();
             assert_eq!(d.thumbnails.len(), 1, "{} / {}", profile, name);
             let thumb = image::open(&d.thumbnails[0].path).unwrap().to_rgb8();
-            let unredacted_thumb =
-                imageops::resize(&working, thumb.width(), thumb.height(), imageops::FilterType::Lanczos3);
+            let unredacted_thumb = imageops::resize(
+                &working,
+                thumb.width(),
+                thumb.height(),
+                imageops::FilterType::Lanczos3,
+            );
             for f in &faces {
                 let diff = box_diff(&unredacted_thumb, &thumb, &f.bbox);
                 assert!(
@@ -184,10 +234,18 @@ fn test_ac3_upright_photos_and_no_false_positives() {
             path.file_name().unwrap().to_string_lossy(),
             faces.len(),
             start.elapsed(),
-            faces.iter().map(|f| f.confidence).fold(f32::INFINITY, f32::min)
+            faces
+                .iter()
+                .map(|f| f.confidence)
+                .fold(f32::INFINITY, f32::min)
         );
         assert_eq!(faces.len(), expected, "{}: {:?}", path.display(), faces);
-        assert!(faces.iter().all(|f| f.confidence >= 0.9), "{}: {:?}", path.display(), faces);
+        assert!(
+            faces.iter().all(|f| f.confidence >= 0.9),
+            "{}: {:?}",
+            path.display(),
+            faces
+        );
     }
 
     // Non-face fixtures must stay free of false hits at the profile threshold (0.80) — and check raw (>= 0.6) too.
@@ -253,15 +311,24 @@ fn test_ac5_upside_down_and_270_degree_faces() {
 fn test_ac4_security_notes_and_docs_updated() {
     let root = common::repo_root();
     let security = std::fs::read_to_string(root.join("docs/security_de.md")).unwrap();
-    assert!(security.contains("ADR 0018") || security.contains("#104"), "docs/security_de.md missing reference");
+    assert!(
+        security.contains("ADR 0018") || security.contains("#104"),
+        "docs/security_de.md missing reference"
+    );
     assert!(
         security.contains("Gesichter") && security.contains("nicht erkennt"),
         "docs/security_de.md must name the remaining face detection limit"
     );
 
     let readme = std::fs::read_to_string(root.join("plugins/face-detection/README.md")).unwrap();
-    assert!(readme.contains("90°") && readme.contains("180°") && readme.contains("270°"), "face-detection README");
+    assert!(
+        readme.contains("90°") && readme.contains("180°") && readme.contains("270°"),
+        "face-detection README"
+    );
 
     let changelog = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
-    assert!(changelog.contains("#104") && changelog.contains("ADR 0018"), "CHANGELOG.md");
+    assert!(
+        changelog.contains("#104") && changelog.contains("ADR 0018"),
+        "CHANGELOG.md"
+    );
 }

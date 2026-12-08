@@ -30,7 +30,10 @@ fn write_config(dir: &Path) -> PathBuf {
             "  thumbnail:\n  # AVIF from the redacted image if faces were redacted; none if redaction failed (ADR 0012)\n    enabled: true\n    capabilities:\n      - filesystem",
             "  thumbnail:\n    enabled: true\n    capabilities: []",
         );
-    assert!(config.contains("  thumbnail:\n    enabled: true\n    capabilities: []"), "config.yaml layout changed");
+    assert!(
+        config.contains("  thumbnail:\n    enabled: true\n    capabilities: []"),
+        "config.yaml layout changed"
+    );
     let path = dir.join("config.yaml");
     std::fs::write(&path, config).unwrap();
     path
@@ -39,7 +42,8 @@ fn write_config(dir: &Path) -> PathBuf {
 fn run_process(dir: &Path, file: &str, rust_log: Option<&str>) -> Output {
     let config = write_config(dir);
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_flagme-host"));
-    cmd.args(["process", file, "--config", config.to_str().unwrap()]).current_dir(dir);
+    cmd.args(["process", file, "--config", config.to_str().unwrap()])
+        .current_dir(dir);
     cmd.env_remove("RUST_LOG");
     if let Some(level) = rust_log {
         cmd.env("RUST_LOG", level);
@@ -54,13 +58,21 @@ fn test_ac10_plugin_warnings_on_stderr() {
     let file = common::write_file(&dir, "photo.jpg", &common::plain_jpeg(32, 24));
 
     let out = run_process(&dir, &file, None);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let stderr = String::from_utf8_lossy(&out.stderr);
     let line = stderr
         .lines()
         .find(|l| l.contains("thumbnail: cannot read"))
         .unwrap_or_else(|| panic!("warning missing on stderr:\n{}", stderr));
-    assert!(line.contains("WARN") && line.contains("plugin=thumbnail"), "{}", line);
+    assert!(
+        line.contains("WARN") && line.contains("plugin=thumbnail"),
+        "{}",
+        line
+    );
 
     let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("stdout is pure JSON");
     assert_eq!(doc["file"]["path"], file.as_str());
@@ -92,13 +104,26 @@ fn test_ac10_rust_log_controls_level() {
     let file = common::write_file(&dir, "photo.jpg", &common::plain_jpeg(32, 24));
 
     let default = String::from_utf8_lossy(&run_process(&dir, &file, None).stderr).to_string();
-    assert!(default.contains("WARN") && !default.contains(" INFO "), "{}", default);
+    assert!(
+        default.contains("WARN") && !default.contains(" INFO "),
+        "{}",
+        default
+    );
 
     let quiet = run_process(&dir, &file, Some("error"));
-    assert!(quiet.stderr.is_empty(), "{}", String::from_utf8_lossy(&quiet.stderr));
+    assert!(
+        quiet.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&quiet.stderr)
+    );
     serde_json::from_slice::<serde_json::Value>(&quiet.stdout).expect("stdout is pure JSON");
 
-    let verbose = String::from_utf8_lossy(&run_process(&dir, &file, Some("info")).stderr).to_string();
-    assert!(verbose.contains("INFO") && verbose.contains("Entering pipeline stage"), "{}", verbose);
+    let verbose =
+        String::from_utf8_lossy(&run_process(&dir, &file, Some("info")).stderr).to_string();
+    assert!(
+        verbose.contains("INFO") && verbose.contains("Entering pipeline stage"),
+        "{}",
+        verbose
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

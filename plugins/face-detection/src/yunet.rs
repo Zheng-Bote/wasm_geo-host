@@ -71,12 +71,25 @@ impl Rotation {
 
     /// Maps a bounding box `(rx, ry, rw, rh)` in rotated model-input pixels back into unrotated
     /// model-input pixels.
-    fn unmap_box(self, rx: f32, ry: f32, rw: f32, rh: f32, new_w: f32, new_h: f32) -> (f32, f32, f32, f32) {
+    fn unmap_box(
+        self,
+        rx: f32,
+        ry: f32,
+        rw: f32,
+        rh: f32,
+        new_w: f32,
+        new_h: f32,
+    ) -> (f32, f32, f32, f32) {
         let (ax, ay) = self.unmap_point(rx, ry, new_w, new_h);
         let (bx, by) = self.unmap_point(rx + rw, ry + rh, new_w, new_h);
         let x0 = ax.min(bx);
         let y0 = ay.min(by);
-        (x0, y0, (ax.max(bx) - x0).max(0.0), (ay.max(by) - y0).max(0.0))
+        (
+            x0,
+            y0,
+            (ax.max(bx) - x0).max(0.0),
+            (ay.max(by) - y0).max(0.0),
+        )
     }
 }
 
@@ -90,9 +103,17 @@ pub struct YuNetDetector {
 impl YuNetDetector {
     /// Loads the embedded model and checks that it has the expected outputs.
     pub fn new() -> Result<Self, String> {
-        let model = Model::load_static_slice(MODEL).map_err(|e| format!("cannot load YuNet model: {}", e))?;
-        let input = *model.input_ids().first().ok_or("YuNet model has no input")?;
-        let node = |name: String| model.node_id(&name).map_err(|e| format!("YuNet output '{}': {}", name, e));
+        let model = Model::load_static_slice(MODEL)
+            .map_err(|e| format!("cannot load YuNet model: {}", e))?;
+        let input = *model
+            .input_ids()
+            .first()
+            .ok_or("YuNet model has no input")?;
+        let node = |name: String| {
+            model
+                .node_id(&name)
+                .map_err(|e| format!("YuNet output '{}': {}", name, e))
+        };
         let mut outputs = Vec::with_capacity(STRIDES.len());
         for stride in STRIDES {
             outputs.push(StrideOutputs {
@@ -103,19 +124,27 @@ impl YuNetDetector {
                 kps: node(format!("kps_{stride}"))?,
             });
         }
-        Ok(Self { model, input, outputs })
+        Ok(Self {
+            model,
+            input,
+            outputs,
+        })
     }
 
     /// Decodes JPEG or PNG; any other format is an error.
     fn decode(image: &[u8]) -> Result<RgbImage, String> {
-        let format = image::guess_format(image).map_err(|e| format!("unknown image format: {}", e))?;
+        let format =
+            image::guess_format(image).map_err(|e| format!("unknown image format: {}", e))?;
         if !matches!(format, ImageFormat::Jpeg | ImageFormat::Png) {
             return Err(format!("unsupported image format {:?}", format));
         }
         if format == ImageFormat::Jpeg && !jpeg_is_complete(image) {
             // The JPEG decoder fills missing scan data with grey instead of failing; a cut-off
             // file must not be analysed as if it were complete.
-            return Err("cannot decode Jpeg image: truncated (no end-of-image marker after the scan data)".to_string());
+            return Err(
+                "cannot decode Jpeg image: truncated (no end-of-image marker after the scan data)"
+                    .to_string(),
+            );
         }
         let decoded = image::load_from_memory_with_format(image, format)
             .map_err(|e| format!("cannot decode {:?} image: {}", format, e))?;
@@ -152,17 +181,31 @@ impl YuNetDetector {
             .map_err(|e| format!("YuNet inference failed: {}", e))?;
         let mut tensors = Vec::with_capacity(values.len());
         for v in values {
-            let t: Tensor<f32> = v.try_into().map_err(|e| format!("unexpected YuNet output: {:?}", e))?;
+            let t: Tensor<f32> = v
+                .try_into()
+                .map_err(|e| format!("unexpected YuNet output: {:?}", e))?;
             tensors.push(t.to_vec());
         }
 
         let (rw, rh) = (new_w as f32, new_h as f32);
         for (k, out) in self.outputs.iter().enumerate() {
-            let (cls, obj, bbox, kps) = (&tensors[4 * k], &tensors[4 * k + 1], &tensors[4 * k + 2], &tensors[4 * k + 3]);
+            let (cls, obj, bbox, kps) = (
+                &tensors[4 * k],
+                &tensors[4 * k + 1],
+                &tensors[4 * k + 2],
+                &tensors[4 * k + 3],
+            );
             let cols = INPUT_SIZE / out.stride;
             let cells = cols * cols;
-            if cls.len() < cells || obj.len() < cells || bbox.len() < cells * 4 || kps.len() < cells * 10 {
-                return Err(format!("YuNet output of stride {} has an unexpected size", out.stride));
+            if cls.len() < cells
+                || obj.len() < cells
+                || bbox.len() < cells * 4
+                || kps.len() < cells * 10
+            {
+                return Err(format!(
+                    "YuNet output of stride {} has an unexpected size",
+                    out.stride
+                ));
             }
             let s = out.stride as f32;
             for i in 0..cells {
@@ -182,7 +225,14 @@ impl YuNetDetector {
                     let py = (row + kps[10 * i + 2 * j + 1]) * s;
                     *p = rot.unmap_point(px, py, rw, rh);
                 }
-                candidates.push(Candidate { x: ux, y: uy, w: uw, h: uh, score, points });
+                candidates.push(Candidate {
+                    x: ux,
+                    y: uy,
+                    w: uw,
+                    h: uh,
+                    score,
+                    points,
+                });
             }
         }
         Ok(())
@@ -198,9 +248,14 @@ impl YuNetDetector {
         let scale = INPUT_SIZE as f32 / width.max(height) as f32;
         let new_w = ((width as f32 * scale).round() as u32).clamp(1, INPUT_SIZE as u32);
         let new_h = ((height as f32 * scale).round() as u32).clamp(1, INPUT_SIZE as u32);
-        let resized = image::imageops::resize(img, new_w, new_h, image::imageops::FilterType::Triangle);
+        let resized =
+            image::imageops::resize(img, new_w, new_h, image::imageops::FilterType::Triangle);
 
-        let ids: Vec<NodeId> = self.outputs.iter().flat_map(|o| [o.cls, o.obj, o.bbox, o.kps]).collect();
+        let ids: Vec<NodeId> = self
+            .outputs
+            .iter()
+            .flat_map(|o| [o.cls, o.obj, o.bbox, o.kps])
+            .collect();
         let mut candidates = Vec::new();
         for rot in Rotation::ALL {
             self.run_orientation(&resized, rot, &ids, &mut candidates)?;
@@ -216,12 +271,29 @@ impl YuNetDetector {
                 let y0 = norm(c.y, fh);
                 let x1 = norm(c.x + c.w, fw);
                 let y1 = norm(c.y + c.h, fh);
-                let p: Vec<(f32, f32)> = c.points.iter().map(|&(x, y)| (norm(x, fw), norm(y, fh))).collect();
-                let (eye_l, eye_r) = if p[0].0 <= p[1].0 { (p[0], p[1]) } else { (p[1], p[0]) };
-                let (mouth_l, mouth_r) = if p[3].0 <= p[4].0 { (p[3], p[4]) } else { (p[4], p[3]) };
+                let p: Vec<(f32, f32)> = c
+                    .points
+                    .iter()
+                    .map(|&(x, y)| (norm(x, fw), norm(y, fh)))
+                    .collect();
+                let (eye_l, eye_r) = if p[0].0 <= p[1].0 {
+                    (p[0], p[1])
+                } else {
+                    (p[1], p[0])
+                };
+                let (mouth_l, mouth_r) = if p[3].0 <= p[4].0 {
+                    (p[3], p[4])
+                } else {
+                    (p[4], p[3])
+                };
                 DetectedFace {
                     id: String::new(),
-                    bbox: BoundingBox { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
+                    bbox: BoundingBox {
+                        x: x0,
+                        y: y0,
+                        width: x1 - x0,
+                        height: y1 - y0,
+                    },
                     confidence: c.score,
                     landmarks: Some(FaceLandmarks {
                         left_eye: eye_l,
@@ -237,7 +309,10 @@ impl YuNetDetector {
             .filter(|f| f.bbox.width > 0.0 && f.bbox.height > 0.0)
             .collect();
         faces.sort_by(|a, b| {
-            a.bbox.y.total_cmp(&b.bbox.y).then(a.bbox.x.total_cmp(&b.bbox.x))
+            a.bbox
+                .y
+                .total_cmp(&b.bbox.y)
+                .then(a.bbox.x.total_cmp(&b.bbox.x))
         });
         for (n, face) in faces.iter_mut().enumerate() {
             face.id = format!("face-{}", n + 1);
@@ -262,18 +337,34 @@ fn iou(a: &Candidate, b: &Candidate) -> f32 {
     let y1 = (a.y + a.h).min(b.y + b.h);
     let inter = (x1 - x0).max(0.0) * (y1 - y0).max(0.0);
     let union = a.w * a.h + b.w * b.h - inter;
-    if union <= 0.0 { 0.0 } else { inter / union }
+    if union <= 0.0 {
+        0.0
+    } else {
+        inter / union
+    }
 }
 
 /// Keeps the best-scoring candidates; on equal scores the earlier candidate wins.
 fn non_maximum_suppression(mut candidates: Vec<Candidate>) -> Vec<Candidate> {
     let mut order: Vec<usize> = (0..candidates.len()).collect();
-    order.sort_by(|&a, &b| candidates[b].score.total_cmp(&candidates[a].score).then(a.cmp(&b)));
+    order.sort_by(|&a, &b| {
+        candidates[b]
+            .score
+            .total_cmp(&candidates[a].score)
+            .then(a.cmp(&b))
+    });
     let mut kept: Vec<Candidate> = Vec::new();
     for i in order {
         let c = std::mem::replace(
             &mut candidates[i],
-            Candidate { x: 0.0, y: 0.0, w: 0.0, h: 0.0, score: 0.0, points: [(0.0, 0.0); 5] },
+            Candidate {
+                x: 0.0,
+                y: 0.0,
+                w: 0.0,
+                h: 0.0,
+                score: 0.0,
+                points: [(0.0, 0.0); 5],
+            },
         );
         if kept.iter().all(|k| iou(k, &c) < NMS_IOU) {
             kept.push(c);

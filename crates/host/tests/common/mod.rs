@@ -28,7 +28,10 @@ pub const PROFILES: [&str; 7] = [
 
 /// Workspace root.
 pub fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
 }
 
 /// Names of all plugin crates under `plugins/` (directory names).
@@ -52,8 +55,15 @@ pub fn components_dir() -> PathBuf {
         let root = repo_root();
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
         let mut cmd = std::process::Command::new(cargo);
-        cmd.current_dir(&root)
-            .args(["build", "--release", "--target", "wasm32-wasip2", "--lib", "--features", "component"]);
+        cmd.current_dir(&root).args([
+            "build",
+            "--release",
+            "--target",
+            "wasm32-wasip2",
+            "--lib",
+            "--features",
+            "component",
+        ]);
         for name in plugin_names() {
             cmd.arg("-p").arg(format!("flagme-plugin-{}", name));
         }
@@ -111,7 +121,9 @@ impl HostCapabilities for LogCaps {
     fn fs_write(&self, path: &str, data: &[u8]) -> PluginResult<()> {
         self.writes.lock().unwrap().push(path.to_string());
         if self.deny_write {
-            return Err(PluginError::CapabilityDenied("filesystem write".to_string()));
+            return Err(PluginError::CapabilityDenied(
+                "filesystem write".to_string(),
+            ));
         }
         if let Some(parent) = Path::new(path).parent() {
             std::fs::create_dir_all(parent).map_err(|e| PluginError::Io(e.to_string()))?;
@@ -128,14 +140,20 @@ impl HostCapabilities for LogCaps {
         Ok(self.kv.lock().unwrap().get(key).cloned())
     }
     fn kv_set(&self, key: &str, value: &str) -> PluginResult<()> {
-        self.kv.lock().unwrap().insert(key.to_string(), value.to_string());
+        self.kv
+            .lock()
+            .unwrap()
+            .insert(key.to_string(), value.to_string());
         Ok(())
     }
     fn secret_get(&self, _name: &str) -> PluginResult<Option<String>> {
         Ok(None)
     }
     fn log(&self, level: &str, message: &str) {
-        self.logs.lock().unwrap().push((level.to_string(), message.to_string()));
+        self.logs
+            .lock()
+            .unwrap()
+            .push((level.to_string(), message.to_string()));
     }
 }
 
@@ -155,10 +173,16 @@ pub fn write_file(dir: &Path, name: &str, bytes: &[u8]) -> String {
 /// A real, decodable JPEG without any metadata.
 pub fn plain_jpeg(width: u32, height: u32) -> Vec<u8> {
     let img = RgbImage::from_fn(width, height, |x, y| {
-        Rgb([(x * 7 % 256) as u8, (y * 11 % 256) as u8, ((x + y) * 3 % 256) as u8])
+        Rgb([
+            (x * 7 % 256) as u8,
+            (y * 11 % 256) as u8,
+            ((x + y) * 3 % 256) as u8,
+        ])
     });
     let mut out = Vec::new();
-    JpegEncoder::new_with_quality(&mut out, 90).encode_image(&img).unwrap();
+    JpegEncoder::new_with_quality(&mut out, 90)
+        .encode_image(&img)
+        .unwrap();
     out
 }
 
@@ -224,16 +248,30 @@ fn build_tiff(make: &str, model: &str, gps: Option<(f64, f64)>) -> Vec<u8> {
         let lon_off = lat_off + 24;
         let ref_val = |c: u8| u32::from_le_bytes([c, 0, 0, 0]);
         t.extend(4u16.to_le_bytes());
-        t.extend(entry(0x0001, 2, 2, ref_val(if lat >= 0.0 { b'N' } else { b'S' })));
+        t.extend(entry(
+            0x0001,
+            2,
+            2,
+            ref_val(if lat >= 0.0 { b'N' } else { b'S' }),
+        ));
         t.extend(entry(0x0002, 5, 3, lat_off));
-        t.extend(entry(0x0003, 2, 2, ref_val(if lon >= 0.0 { b'E' } else { b'W' })));
+        t.extend(entry(
+            0x0003,
+            2,
+            2,
+            ref_val(if lon >= 0.0 { b'E' } else { b'W' }),
+        ));
         t.extend(entry(0x0004, 5, 3, lon_off));
         t.extend(0u32.to_le_bytes());
         for v in [lat.abs(), lon.abs()] {
             let deg = v.trunc();
             let min = ((v - deg) * 60.0).trunc();
             let sec = ((v - deg) * 60.0 - min) * 60.0;
-            for (num, den) in [(deg as u32, 1u32), (min as u32, 1), ((sec * 10000.0).round() as u32, 10000)] {
+            for (num, den) in [
+                (deg as u32, 1u32),
+                (min as u32, 1),
+                ((sec * 10000.0).round() as u32, 10000),
+            ] {
                 t.extend(num.to_le_bytes());
                 t.extend(den.to_le_bytes());
             }
@@ -255,7 +293,12 @@ impl OcrEngine for ByteLenOcrEngine {
             regions: vec![TextRegion {
                 text,
                 confidence: 0.9,
-                bbox: BoundingBox { x: 0.1, y: 0.1, width: 0.5, height: 0.1 },
+                bbox: BoundingBox {
+                    x: 0.1,
+                    y: 0.1,
+                    width: 0.5,
+                    height: 0.1,
+                },
             }],
             primary_language: Some("en".to_string()),
         })
@@ -290,8 +333,17 @@ impl FaceDetector for OneFaceDetector {
     fn detect(&self, image: &[u8]) -> Result<Vec<DetectedFace>, String> {
         Ok(vec![DetectedFace {
             id: "face-1".to_string(),
-            bbox: BoundingBox { x: 0.25, y: 0.2, width: 0.3, height: 0.4 },
-            confidence: if image.len() % 2 == 0 { 0.95 } else { 0.94 },
+            bbox: BoundingBox {
+                x: 0.25,
+                y: 0.2,
+                width: 0.3,
+                height: 0.4,
+            },
+            confidence: if image.len().is_multiple_of(2) {
+                0.95
+            } else {
+                0.94
+            },
             landmarks: Some(FaceLandmarks {
                 left_eye: (0.33, 0.33),
                 right_eye: (0.47, 0.33),
@@ -336,7 +388,11 @@ impl FaceDetector for FailingEngine {
 /// it fail with a hint instead of being skipped silently.
 pub fn clip_model_path() -> PathBuf {
     let path = repo_root().join("models/clip-vit-b32-vision-int8.onnx");
-    assert!(path.is_file(), "CLIP model missing at {}: run `make models`", path.display());
+    assert!(
+        path.is_file(),
+        "CLIP model missing at {}: run `make models`",
+        path.display()
+    );
     path
 }
 
@@ -362,27 +418,40 @@ impl WatchDaemon {
         let stdout = child.stdout.take().unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
+            for line in std::io::BufReader::new(stdout)
+                .lines()
+                .map_while(Result::ok)
+            {
                 if tx.send(line).is_err() {
                     break;
                 }
             }
         });
-        Self { child, lines: rx, seen: Vec::new() }
+        Self {
+            child,
+            lines: rx,
+            seen: Vec::new(),
+        }
     }
 
     /// Waits up to 120 s for a line matching `pred` and returns it; panics with the output otherwise.
     pub fn wait_for(&mut self, pred: impl Fn(&str) -> bool) -> String {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
         while std::time::Instant::now() < deadline {
-            if let Ok(line) = self.lines.recv_timeout(std::time::Duration::from_millis(100)) {
+            if let Ok(line) = self
+                .lines
+                .recv_timeout(std::time::Duration::from_millis(100))
+            {
                 self.seen.push(line.clone());
                 if pred(&line) {
                     return line;
                 }
             }
         }
-        panic!("line not seen within 120 s; output so far:\n{}", self.seen.join("\n"));
+        panic!(
+            "line not seen within 120 s; output so far:\n{}",
+            self.seen.join("\n")
+        );
     }
 
     /// Collects the lines that arrive within `duration`.
@@ -390,7 +459,10 @@ impl WatchDaemon {
         let deadline = std::time::Instant::now() + duration;
         let mut out = Vec::new();
         while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
-            if let Ok(line) = self.lines.recv_timeout(left.min(std::time::Duration::from_millis(100))) {
+            if let Ok(line) = self
+                .lines
+                .recv_timeout(left.min(std::time::Duration::from_millis(100)))
+            {
                 self.seen.push(line.clone());
                 out.push(line);
             }
@@ -412,9 +484,11 @@ impl Drop for WatchDaemon {
 pub fn sql(db: &Path, query: &str) -> String {
     use rusqlite::fallible_iterator::FallibleIterator as _;
     use rusqlite::types::ValueRef;
-    let conn = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
-        .unwrap_or_else(|e| panic!("cannot open {}: {}", db.display(), e));
-    conn.busy_timeout(std::time::Duration::from_secs(10)).unwrap();
+    let conn =
+        rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .unwrap_or_else(|e| panic!("cannot open {}: {}", db.display(), e));
+    conn.busy_timeout(std::time::Duration::from_secs(10))
+        .unwrap();
     let mut lines = Vec::new();
     let mut batch = rusqlite::Batch::new(&conn, query);
     while let Some(mut stmt) = batch.next().unwrap_or_else(|e| panic!("{}: {}", query, e)) {
@@ -439,6 +513,8 @@ pub fn sql(db: &Path, query: &str) -> String {
 /// Executes statements without a result (e.g. `CREATE TRIGGER`) on `db` with `rusqlite`.
 pub fn sql_exec(db: &Path, statements: &str) {
     let conn = rusqlite::Connection::open(db).unwrap();
-    conn.busy_timeout(std::time::Duration::from_secs(10)).unwrap();
-    conn.execute_batch(statements).unwrap_or_else(|e| panic!("{}: {}", statements, e));
+    conn.busy_timeout(std::time::Duration::from_secs(10))
+        .unwrap();
+    conn.execute_batch(statements)
+        .unwrap_or_else(|e| panic!("{}: {}", statements, e));
 }

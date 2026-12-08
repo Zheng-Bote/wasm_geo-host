@@ -1,6 +1,7 @@
-use chrono::Datelike;
 use crate::pipeline::Pipeline;
 use crate::storage::Storage;
+use crate::sync::lock_unpoisoned;
+use chrono::Datelike;
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -24,9 +25,7 @@ struct InFlightGuard {
 
 impl Drop for InFlightGuard {
     fn drop(&mut self) {
-        if let Ok(mut set) = in_flight_set().lock() {
-            set.remove(&self.sha256);
-        }
+        lock_unpoisoned(in_flight_set()).remove(&self.sha256);
     }
 }
 
@@ -137,7 +136,13 @@ impl MediaOrganizer {
 fn sanitize_path_segment(segment: &str) -> String {
     segment
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect()
 }
 
@@ -226,7 +231,9 @@ impl DirectoryWatcher {
             let mut watcher = RecommendedWatcher::new(
                 move |res: notify::Result<Event>| {
                     if let Ok(event) = res {
-                        if let EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_) = event.kind {
+                        if let EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_) =
+                            event.kind
+                        {
                             for path in event.paths {
                                 if let Some(ref target) = target_dir_filter {
                                     if path.starts_with(target) {
@@ -242,7 +249,12 @@ impl DirectoryWatcher {
                 },
                 Config::default(),
             )?;
-            tokio::spawn(debounce(raw_rx, tx.clone(), self.config.settle, self.running.clone()));
+            tokio::spawn(debounce(
+                raw_rx,
+                tx.clone(),
+                self.config.settle,
+                self.running.clone(),
+            ));
             // A missing directory is an error when watching (only `once` reports 0 files).
             watcher.watch(&self.config.watch_dir, RecursiveMode::Recursive)?;
             tracing::info!(dir = ?self.config.watch_dir, "Started directory watcher");
@@ -281,14 +293,17 @@ impl DirectoryWatcher {
                 while running.load(Ordering::SeqCst) {
                     let job = {
                         let mut locked_rx = rx.lock().await;
-                        match tokio::time::timeout(Duration::from_millis(200), locked_rx.recv()).await {
+                        match tokio::time::timeout(Duration::from_millis(200), locked_rx.recv())
+                            .await
+                        {
                             Ok(Some(job)) => Some(job),
                             Ok(None) => break, // channel closed and empty (`once`)
                             Err(_) => None,    // timeout, check `running`
                         }
                     };
                     if let Some(job) = job {
-                        let result = process_single_file(&job.path, &pipeline, &storage, &config).await;
+                        let result =
+                            process_single_file(&job.path, &pipeline, &storage, &config).await;
                         report_result(&job, &result, &tally, &watch_dir, config.once);
                     }
                 }
@@ -298,7 +313,12 @@ impl DirectoryWatcher {
         }
 
         for path in scan.files {
-            let _ = tx.send(Job { path, initial: true }).await;
+            let _ = tx
+                .send(Job {
+                    path,
+                    initial: true,
+                })
+                .await;
         }
 
         if self.config.once {
@@ -317,18 +337,21 @@ impl DirectoryWatcher {
             }
         }
 
-        let report = tally.lock().unwrap().report;
+        let report = lock_unpoisoned(&tally).report;
         Ok(report)
     }
 
     fn print_summary(&self, tally: &Arc<Mutex<ScanTally>>) {
-        let mut t = tally.lock().unwrap();
+        let mut t = lock_unpoisoned(tally);
         print_summary_line(&mut t, &self.config.watch_dir, self.config.once);
     }
 
     /// Lists the files below the watch directory (without the target directory).
     fn scan_existing_files(&self) -> ScanResult {
-        let mut result = ScanResult { files: Vec::new(), ignored: Vec::new() };
+        let mut result = ScanResult {
+            files: Vec::new(),
+            ignored: Vec::new(),
+        };
         if !self.config.watch_dir.exists() {
             tracing::warn!(dir = ?self.config.watch_dir, "Watch directory does not exist; nothing to scan");
             return result;
@@ -381,14 +404,23 @@ async fn debounce(
     settle: Duration,
     running: Arc<AtomicBool>,
 ) {
-    let tick = (settle / 4).min(Duration::from_millis(250)).max(Duration::from_millis(10));
+    let tick = (settle / 4)
+        .min(Duration::from_millis(250))
+        .max(Duration::from_millis(10));
     let mut pending: std::collections::HashMap<PathBuf, Pending> = std::collections::HashMap::new();
     while running.load(Ordering::SeqCst) && !jobs.is_closed() {
         let now = std::time::Instant::now();
         while let Ok(path) = raw.try_recv() {
             match file_state(&path) {
                 Some((size, modified)) => {
-                    pending.insert(path, Pending { last_event: now, size, modified });
+                    pending.insert(
+                        path,
+                        Pending {
+                            last_event: now,
+                            size,
+                            modified,
+                        },
+                    );
                 }
                 None => {
                     if pending.remove(&path).is_some() {
@@ -410,7 +442,11 @@ async fn debounce(
                 }
                 Some((size, modified)) if (size, modified) != (p.size, p.modified) => {
                     // Still being written: wait another `settle`.
-                    *p = Pending { last_event: now, size, modified };
+                    *p = Pending {
+                        last_event: now,
+                        size,
+                        modified,
+                    };
                     true
                 }
                 Some((0, _)) => {
@@ -424,7 +460,14 @@ async fn debounce(
             }
         });
         for path in ready {
-            if jobs.send(Job { path, initial: false }).await.is_err() {
+            if jobs
+                .send(Job {
+                    path,
+                    initial: false,
+                })
+                .await
+                .is_err()
+            {
                 return;
             }
         }
@@ -450,13 +493,24 @@ fn report_result(
             "[watcher] Processed '{}' -> id={} ({})",
             doc.file.filename,
             doc.id,
-            doc.location.as_ref().and_then(|l| l.city.as_deref()).unwrap_or("no-gps")
+            doc.location
+                .as_ref()
+                .and_then(|l| l.city.as_deref())
+                .unwrap_or("no-gps")
         ),
         Ok(IngestOutcome::AlreadyIngested { id }) => {
-            println!("[watcher] Skipped '{}': already ingested as {} (not organized)", name, id)
+            println!(
+                "[watcher] Skipped '{}': already ingested as {} (not organized)",
+                name, id
+            )
         }
-        Ok(IngestOutcome::InProgress) => println!("[watcher] Skipped '{}': same content is being processed", name),
-        Ok(IngestOutcome::Gone) => println!("[watcher] Skipped '{}': file vanished or is empty", name),
+        Ok(IngestOutcome::InProgress) => println!(
+            "[watcher] Skipped '{}': same content is being processed",
+            name
+        ),
+        Ok(IngestOutcome::Gone) => {
+            println!("[watcher] Skipped '{}': file vanished or is empty", name)
+        }
         Err(e) => {
             tracing::error!(path = ?job.path, error = %e, "Failed to ingest media file");
             println!("[watcher] Failed '{}': {}", name, e);
@@ -465,7 +519,7 @@ fn report_result(
     if !job.initial {
         return;
     }
-    let mut t = tally.lock().unwrap();
+    let mut t = lock_unpoisoned(tally);
     match result {
         Ok(IngestOutcome::Processed(_)) => t.report.processed += 1,
         Ok(_) => t.report.already += 1,
@@ -484,7 +538,11 @@ fn print_summary_line(t: &mut ScanTally, watch_dir: &Path, once: bool) {
     }
     t.summary_printed = true;
     let r = t.report;
-    let tail = if once { "done" } else { "watching for new files (Ctrl+C to stop)" };
+    let tail = if once {
+        "done"
+    } else {
+        "watching for new files (Ctrl+C to stop)"
+    };
     println!(
         "[watcher] Initial scan of {:?}: {} files: {} processed, {} already ingested (skipped), {} ignored (hidden/unsupported), {} failed; {}",
         watch_dir, r.found, r.processed, r.already, r.ignored, r.failed, tail
@@ -514,7 +572,7 @@ pub async fn process_single_file(
 
     // Prevent concurrent duplicate processing of the same SHA-256 across worker threads
     {
-        let mut in_flight = in_flight_set().lock().unwrap();
+        let mut in_flight = lock_unpoisoned(in_flight_set());
         if in_flight.contains(&sha256_hex) {
             return Ok(IngestOutcome::InProgress);
         }
@@ -584,7 +642,11 @@ pub async fn process_single_file(
         processed_doc.file.path = new_path.to_string_lossy().to_string();
         // storage-concurrent-save: a failed save is reported; the file has already been moved.
         storage.save_document(&processed_doc).map_err(|e| {
-            anyhow::anyhow!("organized to {} but saving the new path failed: {}", new_path.display(), e)
+            anyhow::anyhow!(
+                "organized to {} but saving the new path failed: {}",
+                new_path.display(),
+                e
+            )
         })?;
         tracing::info!(
             from = ?file_path,
@@ -600,7 +662,9 @@ pub async fn process_single_file(
 /// anything below a `cache` directory) and hidden files are skipped.
 pub fn is_supported_media_file(path: &Path) -> bool {
     if let Some(file_name) = path.file_name().and_then(|n| n.to_str()) {
-        if file_name.starts_with('.') || file_name.starts_with("._") || file_name.ends_with(".redacted.jpg")
+        if file_name.starts_with('.')
+            || file_name.starts_with("._")
+            || file_name.ends_with(".redacted.jpg")
             || file_name.ends_with(".working.jpg")
         {
             return false;
@@ -642,5 +706,28 @@ pub fn detect_mime_type(path: &Path) -> String {
         "heif" => "image/heif".to_string(),
         "avif" => "image/avif".to_string(),
         _ => "application/octet-stream".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Regression (PR #113 review): after `IN_FLIGHT_HASHES` is poisoned, dropping an
+    /// `InFlightGuard` must still remove its hash, or the file is reported as in progress forever.
+    #[test]
+    fn in_flight_guard_removes_hash_after_poison() {
+        let hash = "in-flight-poison-regression".to_string();
+        let poisoner = std::thread::spawn(|| {
+            let _held = in_flight_set().lock().unwrap();
+            panic!("deliberate panic while holding IN_FLIGHT_HASHES");
+        });
+        assert!(poisoner.join().is_err());
+        assert!(in_flight_set().is_poisoned());
+        lock_unpoisoned(in_flight_set()).insert(hash.clone());
+        drop(InFlightGuard {
+            sha256: hash.clone(),
+        });
+        assert!(!lock_unpoisoned(in_flight_set()).contains(&hash));
     }
 }

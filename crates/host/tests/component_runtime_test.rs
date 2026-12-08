@@ -11,20 +11,33 @@ use std::process::{Command, Output};
 use std::sync::Arc;
 
 /// Runtime with only the test probe (`tests/probe-plugin`) in the pipeline.
-fn probe_runtime(capabilities: &[&str], settings: &[(&str, &str)], limits: Option<(u64, u64)>) -> PluginRuntime {
+fn probe_runtime(
+    capabilities: &[&str],
+    settings: &[(&str, &str)],
+    limits: Option<(u64, u64)>,
+) -> PluginRuntime {
     PluginRuntime::new(probe_config(capabilities, settings, limits)).unwrap()
 }
 
-fn probe_config(capabilities: &[&str], settings: &[(&str, &str)], limits: Option<(u64, u64)>) -> AppConfig {
-    let mut config = AppConfig::default();
-    config.pipeline = vec!["probe".to_string()];
+fn probe_config(
+    capabilities: &[&str],
+    settings: &[(&str, &str)],
+    limits: Option<(u64, u64)>,
+) -> AppConfig {
+    let mut config = AppConfig {
+        pipeline: vec!["probe".to_string()],
+        ..Default::default()
+    };
     config.plugins.insert(
         "probe".to_string(),
         PluginConfig {
             enabled: true,
             path: Some(common::probe_component().to_string_lossy().to_string()),
             capabilities: capabilities.iter().map(|s| s.to_string()).collect(),
-            settings: settings.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            settings: settings
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
             resource_limits: HashMap::new(),
         },
     );
@@ -57,7 +70,10 @@ fn crate_version(manifest: &Path) -> String {
     std::fs::read_to_string(manifest)
         .unwrap()
         .lines()
-        .find_map(|l| l.strip_prefix("version = \"").map(|v| v.trim_end_matches('"').to_string()))
+        .find_map(|l| {
+            l.strip_prefix("version = \"")
+                .map(|v| v.trim_end_matches('"').to_string())
+        })
         .unwrap()
 }
 
@@ -106,36 +122,79 @@ fn test_ac1_all_plugins_are_components() {
     loaded.sort();
     assert_eq!(loaded, names);
     for name in &names {
-        let manifest = common::repo_root().join("plugins").join(name).join("Cargo.toml");
-        assert_eq!(rt.plugin_version(name), Some(crate_version(&manifest).as_str()), "{}", name);
+        let manifest = common::repo_root()
+            .join("plugins")
+            .join(name)
+            .join("Cargo.toml");
+        assert_eq!(
+            rt.plugin_version(name),
+            Some(crate_version(&manifest).as_str()),
+            "{}",
+            name
+        );
     }
 
     // A component configured under the wrong name is rejected.
     let mut wrong = config;
     wrong.pipeline = vec!["timeline".to_string()];
-    wrong.plugins.get_mut("timeline").unwrap().path =
-        Some(common::components_dir().join("flagme_plugin_countryflag.wasm").to_string_lossy().to_string());
-    let err = PluginRuntime::new(wrong).err().expect("name mismatch").to_string();
+    wrong.plugins.get_mut("timeline").unwrap().path = Some(
+        common::components_dir()
+            .join("flagme_plugin_countryflag.wasm")
+            .to_string_lossy()
+            .to_string(),
+    );
+    let err = PluginRuntime::new(wrong)
+        .err()
+        .expect("name mismatch")
+        .to_string();
     assert!(err.contains("is plugin 'countryflag'"), "{}", err);
 }
 
 // wasm-component-runtime AC-2: process runs plugins only from their components; a missing component stops the host with the file name
 #[test]
 fn test_ac2_no_native_fallback() {
-    let manifest = std::fs::read_to_string(common::repo_root().join("crates/host/Cargo.toml")).unwrap();
-    let deps = manifest.split("[dependencies]").nth(1).unwrap().split("\n[").next().unwrap();
-    assert!(!deps.contains("flagme-plugin-"), "host links a plugin natively:\n{}", deps);
+    let manifest =
+        std::fs::read_to_string(common::repo_root().join("crates/host/Cargo.toml")).unwrap();
+    let deps = manifest
+        .split("[dependencies]")
+        .nth(1)
+        .unwrap()
+        .split("\n[")
+        .next()
+        .unwrap();
+    assert!(
+        !deps.contains("flagme-plugin-"),
+        "host links a plugin natively:\n{}",
+        deps
+    );
 
     let dir = common::temp_dir("component_ac2");
-    let photo = common::write_file(&dir, "photo.jpg", &common::jpeg_with_exif("Sony", "A7", Some((52.52, 13.4))));
+    let photo = common::write_file(
+        &dir,
+        "photo.jpg",
+        &common::jpeg_with_exif("Sony", "A7", Some((52.52, 13.4))),
+    );
 
     let empty = dir.join("no-components");
     std::fs::create_dir_all(&empty).unwrap();
     let config = write_config(&dir, &empty);
-    let out = run_host(&dir, &["process", &photo, "--config", config.to_str().unwrap()], None);
+    let out = run_host(
+        &dir,
+        &["process", &photo, "--config", config.to_str().unwrap()],
+        None,
+    );
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains(&empty.join("flagme_plugin_metadata.wasm").display().to_string()), "{}", stderr);
+    assert!(
+        stderr.contains(
+            &empty
+                .join("flagme_plugin_metadata.wasm")
+                .display()
+                .to_string()
+        ),
+        "{}",
+        stderr
+    );
     assert!(out.stdout.is_empty());
 
     let copied = dir.join("components");
@@ -145,10 +204,21 @@ fn test_ac2_no_native_fallback() {
         std::fs::copy(common::components_dir().join(&file), copied.join(&file)).unwrap();
     }
     let config = write_config(&dir, &copied);
-    let out = run_host(&dir, &["process", &photo, "--config", config.to_str().unwrap()], None);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = run_host(
+        &dir,
+        &["process", &photo, "--config", config.to_str().unwrap()],
+        None,
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let processed: UnifiedDocument = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(processed.metadata.unwrap().camera_make.as_deref(), Some("Sony"));
+    assert_eq!(
+        processed.metadata.unwrap().camera_make.as_deref(),
+        Some("Sony")
+    );
     assert_eq!(processed.country.unwrap().country_code, "DE");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -161,23 +231,51 @@ fn test_ac3_no_ambient_authority() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap().to_string();
     std::env::set_var("FLAGME_PROBE_SECRET", "must-not-leak");
-    let input = doc("ac3", &path, &[("mode", json!("ambient")), ("path", json!(path)), ("addr", json!(addr))]);
+    let input = doc(
+        "ac3",
+        &path,
+        &[
+            ("mode", json!("ambient")),
+            ("path", json!(path)),
+            ("addr", json!(addr)),
+        ],
+    );
 
     let report = |grants: &[&str]| -> Value {
-        let out = probe_runtime(grants, &[], None).execute_plugin("probe", input.clone()).unwrap();
+        let out = probe_runtime(grants, &[], None)
+            .execute_plugin("probe", input.clone())
+            .unwrap();
         out.custom["probe"].clone()
     };
 
     let denied = report(&[]);
-    assert!(denied["std_fs_read"].as_str().unwrap().starts_with("err:"), "{}", denied);
-    assert!(denied["std_fs_read_dir"].as_str().unwrap().starts_with("err:"), "{}", denied);
+    assert!(
+        denied["std_fs_read"].as_str().unwrap().starts_with("err:"),
+        "{}",
+        denied
+    );
+    assert!(
+        denied["std_fs_read_dir"]
+            .as_str()
+            .unwrap()
+            .starts_with("err:"),
+        "{}",
+        denied
+    );
     assert_eq!(denied["env_vars"], json!(0), "{}", denied);
-    assert!(denied["tcp_connect"].as_str().unwrap().starts_with("err:"), "{}", denied);
+    assert!(
+        denied["tcp_connect"].as_str().unwrap().starts_with("err:"),
+        "{}",
+        denied
+    );
     assert_eq!(denied["cap_fs_read"], json!("capability-denied"));
 
     let granted = report(&["filesystem"]);
     assert_eq!(granted["cap_fs_read"], json!("ok:12"));
-    assert!(granted["std_fs_read"].as_str().unwrap().starts_with("err:"), "grant must not open WASI preopens");
+    assert!(
+        granted["std_fs_read"].as_str().unwrap().starts_with("err:"),
+        "grant must not open WASI preopens"
+    );
     drop(listener);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -189,18 +287,37 @@ fn test_ac4_resource_limits() {
     let storage = Arc::new(Storage::new(dir.join("media.db").to_str().unwrap()));
     storage.init_schema().unwrap();
     let config = probe_config(&[], &[], Some((64 * 1024 * 1024, 300)));
-    let pipeline = Pipeline::new(config.clone(), PluginRuntime::new(config).unwrap(), storage.clone());
+    let pipeline = Pipeline::new(
+        config.clone(),
+        PluginRuntime::new(config).unwrap(),
+        storage.clone(),
+    );
 
-    let memory = doc("ac4-memory", "/none", &[("mode", json!("memory")), ("bytes", json!("268435456"))]);
+    let memory = doc(
+        "ac4-memory",
+        "/none",
+        &[("mode", json!("memory")), ("bytes", json!("268435456"))],
+    );
     let err = pipeline.process(memory).unwrap_err().to_string();
     assert!(err.contains("max_memory_bytes"), "{}", err);
 
     let start = std::time::Instant::now();
-    let err = pipeline.process(doc("ac4-spin", "/none", &[("mode", json!("spin"))])).unwrap_err().to_string();
+    let err = pipeline
+        .process(doc("ac4-spin", "/none", &[("mode", json!("spin"))]))
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("timeout_ms (300 ms)"), "{}", err);
-    assert!(start.elapsed() < std::time::Duration::from_secs(5), "timeout not enforced: {:?}", start.elapsed());
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(5),
+        "timeout not enforced: {:?}",
+        start.elapsed()
+    );
 
-    let small = doc("ac4-small", "/none", &[("mode", json!("memory")), ("bytes", json!("1048576"))]);
+    let small = doc(
+        "ac4-small",
+        "/none",
+        &[("mode", json!("memory")), ("bytes", json!("1048576"))],
+    );
     let ok = pipeline.process(small).expect("next document runs");
     assert_eq!(ok.custom["probe"], json!(1048576));
     assert!(storage.get_document("ac4-small").is_some());
@@ -218,15 +335,28 @@ fn test_ac5_settings_reach_guest() {
         ("sizes", "64, 256"),
         ("text", "Grüße, \"quoted\" & spaced "),
     ];
-    let out = probe_runtime(&[], &settings, None).execute_plugin("probe", doc("ac5", "/none", &[])).unwrap();
+    let out = probe_runtime(&[], &settings, None)
+        .execute_plugin("probe", doc("ac5", "/none", &[]))
+        .unwrap();
     let raw: HashMap<String, String> = serde_json::from_value(out.custom["raw"].clone()).unwrap();
-    let expected: HashMap<String, String> = settings.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let expected: HashMap<String, String> = settings
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
     assert_eq!(raw, expected);
-    assert_eq!(out.custom["parsed"], json!({"flag": true, "count": 42, "ratio": 0.25, "sizes": [64, 256]}));
+    assert_eq!(
+        out.custom["parsed"],
+        json!({"flag": true, "count": 42, "ratio": 0.25, "sizes": [64, 256]})
+    );
 }
 
 fn full_document() -> UnifiedDocument {
-    let bbox = BoundingBox { x: 0.1, y: 0.2, width: 0.3, height: 0.4 };
+    let bbox = BoundingBox {
+        x: 0.1,
+        y: 0.2,
+        width: 0.3,
+        height: 0.4,
+    };
     let mut d = doc("ac6-full", "/media/full.jpg", &[]);
     d.file.size_bytes = 123_456_789_012;
     d.file.sha256 = Some("ab".repeat(32));
@@ -238,7 +368,11 @@ fn full_document() -> UnifiedDocument {
         focal_length: Some(35.5),
         f_number: Some(2.8),
         exposure_time: Some("1/250 s".into()),
-        raw_tags: [("Exif.Make".to_string(), "Sony".to_string()), ("XMP.dc.title".to_string(), "Ümlaut 🇩🇪".to_string())].into(),
+        raw_tags: [
+            ("Exif.Make".to_string(), "Sony".to_string()),
+            ("XMP.dc.title".to_string(), "Ümlaut 🇩🇪".to_string()),
+        ]
+        .into(),
     });
     d.location = Some(LocationInfo {
         latitude: Some(52.520008),
@@ -261,15 +395,32 @@ fn full_document() -> UnifiedDocument {
         continent: "Europe".into(),
         region: "Western Europe".into(),
     });
-    d.thumbnails = vec![ThumbnailEntry { size_label: "small".into(), width: 64, height: 48, path: "/t/s.jpg".into(), cache_key: "k".into() }];
+    d.thumbnails = vec![ThumbnailEntry {
+        size_label: "small".into(),
+        width: 64,
+        height: 48,
+        path: "/t/s.jpg".into(),
+        cache_key: "k".into(),
+    }];
     d.ai = Some(AiInfo {
-        tags: vec![AiTag { label: "city".into(), confidence: 0.75, model: "test".into() }],
+        tags: vec![AiTag {
+            label: "city".into(),
+            confidence: 0.75,
+            model: "test".into(),
+        }],
         description: "a street".into(),
         embedding: Some(vec![0.5, -0.25, 1e-7]),
     });
-    d.duplicate = Some(DuplicateInfo { sha256: "cd".repeat(32), phash: Some("ffeeddccbbaa9988".into()), duplicates: vec!["other".into()] });
+    d.duplicate = Some(DuplicateInfo {
+        sha256: "cd".repeat(32),
+        phash: Some("ffeeddccbbaa9988".into()),
+        duplicates: vec!["other".into()],
+    });
     d.timeline = Some(TimelineInfo {
-        taken_at: Some(Utc.with_ymd_and_hms(2026, 11, 25, 10, 0, 0).unwrap() + chrono::Duration::nanoseconds(123_456_789)),
+        taken_at: Some(
+            Utc.with_ymd_and_hms(2026, 11, 25, 10, 0, 0).unwrap()
+                + chrono::Duration::nanoseconds(123_456_789),
+        ),
         imported_at: Utc.with_ymd_and_hms(2026, 11, 26, 8, 30, 15).unwrap(),
         modified_at: Some(Utc.with_ymd_and_hms(1999, 12, 31, 23, 59, 59).unwrap()),
         resolution_source: "exif_datetime_original".into(),
@@ -285,7 +436,11 @@ fn full_document() -> UnifiedDocument {
     });
     d.ocr = Some(OcrInfo {
         combined_text: "Unter den Linden".into(),
-        regions: vec![TextRegion { text: "Unter den Linden".into(), confidence: 0.9, bbox: bbox.clone() }],
+        regions: vec![TextRegion {
+            text: "Unter den Linden".into(),
+            confidence: 0.9,
+            bbox: bbox.clone(),
+        }],
         primary_language: Some("de".into()),
     });
     d.faces = Some(FacesInfo {
@@ -316,7 +471,10 @@ fn full_document() -> UnifiedDocument {
         plate_redaction: Some(flagme_sdk::PlateRedaction::Applied),
     });
     d.custom.insert("mode".into(), json!("echo"));
-    d.custom.insert("nested".into(), json!({"a": [1, 2.5, null, true], "b": {"c": "ü"}}));
+    d.custom.insert(
+        "nested".into(),
+        json!({"a": [1, 2.5, null, true], "b": {"c": "ü"}}),
+    );
     d
 }
 
@@ -328,15 +486,28 @@ fn test_ac6_document_round_trip() {
     let output = rt.execute_plugin("probe", input.clone()).unwrap();
     assert_eq!(output, input);
 
-    let err = rt.execute_plugin("probe", doc("ac6-fail", "/none", &[("mode", json!("fail"))])).unwrap_err();
-    assert!(matches!(&err, PluginError::Config(m) if m == "probe failure"), "{:?}", err);
+    let err = rt
+        .execute_plugin(
+            "probe",
+            doc("ac6-fail", "/none", &[("mode", json!("fail"))]),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(&err, PluginError::Config(m) if m == "probe failure"),
+        "{:?}",
+        err
+    );
 }
 
 // wasm-component-runtime AC-7: stream runs on the embedded runtime, gives the same result as process and needs no wasmtime CLI
 #[test]
 fn test_ac7_stream_uses_embedded_runtime() {
     let dir = common::temp_dir("component_ac7");
-    let photo = common::write_file(&dir, "photo.jpg", &common::jpeg_with_exif("Canon", "R5", Some((48.137, 11.575))));
+    let photo = common::write_file(
+        &dir,
+        "photo.jpg",
+        &common::jpeg_with_exif("Canon", "R5", Some((48.137, 11.575))),
+    );
     let config = write_config(&dir, &common::components_dir());
 
     // An empty directory as PATH, so a `wasmtime` CLI cannot be found (the storage needs no
@@ -345,7 +516,11 @@ fn test_ac7_stream_uses_embedded_runtime() {
     std::fs::create_dir_all(&bin).unwrap();
 
     let normalize = |out: Output| -> Value {
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let mut v: Value = serde_json::from_slice(&out.stdout).unwrap();
         v["timeline"]["imported_at"] = Value::Null;
         // `weather` comes from a live Open-Meteo request (2 s limit) and may succeed in one run
@@ -353,12 +528,25 @@ fn test_ac7_stream_uses_embedded_runtime() {
         v.as_object_mut().unwrap().remove("weather");
         v
     };
-    let args = |cmd: &'static str| [cmd, photo.as_str(), "--config", config.to_str().unwrap()].map(str::to_string);
-    let stream = normalize(run_host(&dir, &args("stream").each_ref().map(String::as_str), Some(&bin)));
-    let process = normalize(run_host(&dir, &args("process").each_ref().map(String::as_str), Some(&bin)));
+    let args = |cmd: &'static str| {
+        [cmd, photo.as_str(), "--config", config.to_str().unwrap()].map(str::to_string)
+    };
+    let stream = normalize(run_host(
+        &dir,
+        &args("stream").each_ref().map(String::as_str),
+        Some(&bin),
+    ));
+    let process = normalize(run_host(
+        &dir,
+        &args("process").each_ref().map(String::as_str),
+        Some(&bin),
+    ));
     assert_eq!(stream, process);
     assert_eq!(stream["metadata"]["camera_make"], json!("Canon"));
-    assert!(stream["duplicate"]["sha256"].is_string(), "later stages read the file through capabilities");
+    assert!(
+        stream["duplicate"]["sha256"].is_string(),
+        "later stages read the file through capabilities"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -370,7 +558,16 @@ fn test_ac8_cli_binary_stays_plain_command() {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
     let status = Command::new(cargo)
         .current_dir(&root)
-        .args(["build", "--release", "--target", "wasm32-wasip2", "-p", "flagme-plugin-countryflag", "--bin", "flagme-plugin-countryflag"])
+        .args([
+            "build",
+            "--release",
+            "--target",
+            "wasm32-wasip2",
+            "-p",
+            "flagme-plugin-countryflag",
+            "--bin",
+            "flagme-plugin-countryflag",
+        ])
         .arg("--target-dir")
         .arg(&target)
         .status()
@@ -378,11 +575,13 @@ fn test_ac8_cli_binary_stays_plain_command() {
     assert!(status.success());
     let contains = |bytes: &[u8], needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
 
-    let cli = std::fs::read(target.join("wasm32-wasip2/release/flagme-plugin-countryflag.wasm")).unwrap();
+    let cli =
+        std::fs::read(target.join("wasm32-wasip2/release/flagme-plugin-countryflag.wasm")).unwrap();
     assert!(contains(&cli, b"wasi:cli/run"));
     assert!(!contains(&cli, b"wasmgeohost:media/host-capabilities"));
 
-    let component = std::fs::read(common::components_dir().join("flagme_plugin_countryflag.wasm")).unwrap();
+    let component =
+        std::fs::read(common::components_dir().join("flagme_plugin_countryflag.wasm")).unwrap();
     assert!(contains(&component, b"wasmgeohost:media/host-capabilities"));
 }
 

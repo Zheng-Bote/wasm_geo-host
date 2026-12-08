@@ -26,9 +26,9 @@ fn usage_text() -> String {
         REPROCESS_USAGE, KV_USAGE
     )
 }
-use wasm_geo_models::{FileInfo, UnifiedDocument};
 use std::path::Path;
 use std::sync::Arc;
+use wasm_geo_models::{FileInfo, UnifiedDocument};
 
 /// Emits host and plugin log messages on stderr; the level comes from `RUST_LOG` (default `warn`).
 /// stdout stays reserved for the command output (e.g. the document JSON of `process`).
@@ -86,8 +86,15 @@ async fn main() -> anyhow::Result<()> {
         while i < rest.len() {
             let value = rest.get(i + 1).filter(|v| !v.starts_with("--")).cloned();
             match rest[i].as_str() {
-                "--plugin" => plugin = Some(value.unwrap_or_else(|| usage_error("--plugin needs a name".to_string()))),
-                "--config" => config_path = value.unwrap_or_else(|| usage_error("--config needs a file".to_string())),
+                "--plugin" => {
+                    plugin = Some(
+                        value.unwrap_or_else(|| usage_error("--plugin needs a name".to_string())),
+                    )
+                }
+                "--config" => {
+                    config_path =
+                        value.unwrap_or_else(|| usage_error("--config needs a file".to_string()))
+                }
                 other => usage_error(format!("unknown argument '{}'", other)),
             }
             i += 2;
@@ -100,7 +107,13 @@ async fn main() -> anyhow::Result<()> {
         Storage::new(&config.database_path).init_schema()?;
         let removed = flagme_host::KvStore::new(config.database_path.clone())
             .clear(plugin.as_deref())
-            .map_err(|e| anyhow::anyhow!("cannot clear the kv store in {}: {}", config.database_path, e))?;
+            .map_err(|e| {
+                anyhow::anyhow!(
+                    "cannot clear the kv store in {}: {}",
+                    config.database_path,
+                    e
+                )
+            })?;
         match plugin {
             Some(p) => println!("Removed {} KV entries of plugin '{}'", removed, p),
             None => println!("Removed {} KV entries", removed),
@@ -134,14 +147,18 @@ async fn main() -> anyhow::Result<()> {
                     i += 1;
                 }
                 "--config" => {
-                    config_path = value(i).unwrap_or_else(|| usage_error("--config needs a file".to_string()));
+                    config_path = value(i)
+                        .unwrap_or_else(|| usage_error("--config needs a file".to_string()));
                     i += 1;
                 }
                 "--workers" => {
                     let raw = value(i).unwrap_or_default();
                     workers = match raw.parse::<usize>() {
                         Ok(n) if flagme_host::reprocess::WORKERS_RANGE.contains(&n) => n,
-                        _ => usage_error(format!("--workers must be an integer between 1 and 64 (got '{}')", raw)),
+                        _ => usage_error(format!(
+                            "--workers must be an integer between 1 and 64 (got '{}')",
+                            raw
+                        )),
                     };
                     i += 1;
                 }
@@ -168,7 +185,11 @@ async fn main() -> anyhow::Result<()> {
         let report = flagme_host::reprocess::run(
             pipeline,
             storage,
-            &ReprocessConfig { selection, workers, dry_run },
+            &ReprocessConfig {
+                selection,
+                workers,
+                dry_run,
+            },
         );
         if report.failed > 0 {
             std::process::exit(1);
@@ -215,7 +236,10 @@ async fn main() -> anyhow::Result<()> {
         storage.init_schema()?;
 
         let socket_addr: std::net::SocketAddr = format!("{}:{}", bind_addr, port).parse()?;
-        println!("Starting flagme-host embedded web server at http://{}", socket_addr);
+        println!(
+            "Starting flagme-host embedded web server at http://{}",
+            socket_addr
+        );
         run_server(socket_addr, storage).await?;
         return Ok(());
     }
@@ -300,7 +324,10 @@ async fn main() -> anyhow::Result<()> {
         if once {
             println!("Importing {:?} once (workers: {})", args[2], workers);
         } else {
-            println!("Starting flagme-host watch daemon on {:?} (workers: {})", args[2], workers);
+            println!(
+                "Starting flagme-host watch daemon on {:?} (workers: {})",
+                args[2], workers
+            );
         }
         let report = watcher.run().await?;
         if once && report.failed > 0 {
@@ -339,9 +366,18 @@ async fn main() -> anyhow::Result<()> {
         storage.init_schema()?;
 
         let results = storage.find_similar(photo_id, limit)?;
-        println!("Vector Similarity Results for '{}': {} match(es)", photo_id, results.len());
+        println!(
+            "Vector Similarity Results for '{}': {} match(es)",
+            photo_id,
+            results.len()
+        );
         for (idx, res) in results.iter().enumerate() {
-            println!("  [{}] photo_id: {} | cosine_score: {:.4}", idx + 1, res.photo_id, res.score);
+            println!(
+                "  [{}] photo_id: {} | cosine_score: {:.4}",
+                idx + 1,
+                res.photo_id,
+                res.score
+            );
         }
         return Ok(());
     }
@@ -369,16 +405,28 @@ async fn main() -> anyhow::Result<()> {
         storage.init_schema()?;
 
         let results = storage.search(query)?;
-        println!("FTS5 Search Results for '{}': {} match(es)", query, results.len());
+        println!(
+            "FTS5 Search Results for '{}': {} match(es)",
+            query,
+            results.len()
+        );
         for (idx, res) in results.iter().enumerate() {
-            println!("  [{}] photo_id: {} | filename: {} | bm25_rank: {:.4}", idx + 1, res.photo_id, res.filename, res.rank);
+            println!(
+                "  [{}] photo_id: {} | filename: {} | bm25_rank: {:.4}",
+                idx + 1,
+                res.photo_id,
+                res.filename,
+                res.rank
+            );
         }
         return Ok(());
     }
 
     let file_path = if is_process || is_stream {
         if args.len() < 3 {
-            eprintln!("Usage: flagme-host [process|stream|search] <FILE|QUERY> [--config <CONFIG>]");
+            eprintln!(
+                "Usage: flagme-host [process|stream|search] <FILE|QUERY> [--config <CONFIG>]"
+            );
             std::process::exit(1);
         }
         &args[2]

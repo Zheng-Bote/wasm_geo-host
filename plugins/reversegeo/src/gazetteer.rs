@@ -60,11 +60,19 @@ impl std::fmt::Display for FormatError {
             FormatError::TooShort => write!(f, "file shorter than the header"),
             FormatError::BadMagic => write!(f, "not a gazetteer file (magic)"),
             FormatError::UnsupportedVersion(v) => {
-                write!(f, "unsupported format version {} (expected {})", v, FORMAT_VERSION)
+                write!(
+                    f,
+                    "unsupported format version {} (expected {})",
+                    v, FORMAT_VERSION
+                )
             }
             FormatError::BadGrid(a, b) => write!(f, "unsupported grid {}x{}", a, b),
             FormatError::BadLength { expected, actual } => {
-                write!(f, "length {} does not match the header ({})", actual, expected)
+                write!(
+                    f,
+                    "length {} does not match the header ({})",
+                    actual, expected
+                )
             }
             FormatError::BadCells => write!(f, "cell index is not monotonic"),
         }
@@ -132,14 +140,21 @@ impl<'a> Gazetteer<'a> {
         if version != FORMAT_VERSION {
             return Err(FormatError::UnsupportedVersion(version));
         }
-        let field = |off| u32_at(bytes, off).map(|v| v as usize).ok_or(FormatError::TooShort);
+        let field = |off| {
+            u32_at(bytes, off)
+                .map(|v| v as usize)
+                .ok_or(FormatError::TooShort)
+        };
         let n_places = field(8)?;
         let n_countries = field(12)?;
         let n_admin1 = field(16)?;
         let n_admin2 = field(20)?;
         let strings_len = field(24)?;
         let meta = u32_at(bytes, 28).ok_or(FormatError::TooShort)?;
-        let (grid_lat, grid_lon) = (u16_at(bytes, 32).unwrap_or(0), u16_at(bytes, 34).unwrap_or(0));
+        let (grid_lat, grid_lon) = (
+            u16_at(bytes, 32).unwrap_or(0),
+            u16_at(bytes, 34).unwrap_or(0),
+        );
         if grid_lat as usize != GRID_LAT || grid_lon as usize != GRID_LON {
             return Err(FormatError::BadGrid(grid_lat, grid_lon));
         }
@@ -159,7 +174,10 @@ impl<'a> Gazetteer<'a> {
             offsets[i + 1] = offsets[i].checked_add(size).ok_or(FormatError::TooShort)?;
         }
         if offsets[6] != bytes.len() {
-            return Err(FormatError::BadLength { expected: offsets[6], actual: bytes.len() });
+            return Err(FormatError::BadLength {
+                expected: offsets[6],
+                actual: bytes.len(),
+            });
         }
         let section = |i: usize| &bytes[offsets[i]..offsets[i + 1]];
         let g = Gazetteer {
@@ -231,7 +249,10 @@ impl<'a> Gazetteer<'a> {
     fn cell_range(&self, cell: usize) -> (usize, usize) {
         let start = u32_at(self.cells, cell * 4).unwrap_or(0) as usize;
         let end = u32_at(self.cells, (cell + 1) * 4).unwrap_or(0) as usize;
-        (start.min(self.n_places), end.min(self.n_places).max(start.min(self.n_places)))
+        (
+            start.min(self.n_places),
+            end.min(self.n_places).max(start.min(self.n_places)),
+        )
     }
 
     /// Nearest place within `max_km` (great-circle distance); ties go to the lower index.
@@ -244,13 +265,20 @@ impl<'a> Gazetteer<'a> {
         let lat_min = (lat - dlat).max(-90.0);
         let lat_max = (lat + dlat).min(90.0);
         let cos_min = lat_min.abs().max(lat_max.abs()).to_radians().cos();
-        let dlon = if cos_min <= 1e-6 { 360.0 } else { (max_km / (111.32 * cos_min)).min(360.0) };
+        let dlon = if cos_min <= 1e-6 {
+            360.0
+        } else {
+            (max_km / (111.32 * cos_min)).min(360.0)
+        };
         let row_min = ((lat_min + 90.0).floor() as i64).clamp(0, GRID_LAT as i64 - 1);
         let row_max = ((lat_max + 90.0).floor() as i64).clamp(0, GRID_LAT as i64 - 1);
         let (col_min, col_max) = if dlon >= 180.0 {
             (0i64, GRID_LON as i64 - 1)
         } else {
-            (((lon - dlon) + 180.0).floor() as i64, ((lon + dlon) + 180.0).floor() as i64)
+            (
+                ((lon - dlon) + 180.0).floor() as i64,
+                ((lon + dlon) + 180.0).floor() as i64,
+            )
         };
 
         let mut best: Option<(usize, f64)> = None;
@@ -262,9 +290,15 @@ impl<'a> Gazetteer<'a> {
             for &col in &seen_cols {
                 let (start, end) = self.cell_range(row as usize * GRID_LON + col);
                 for i in start..end {
-                    let Some((plat, plon)) = self.coords(i) else { continue };
+                    let Some((plat, plon)) = self.coords(i) else {
+                        continue;
+                    };
                     let d = distance_km(lat, lon, plat, plon);
-                    if d <= max_km && best.map(|(bi, bd)| d < bd || (d == bd && i < bi)).unwrap_or(true) {
+                    if d <= max_km
+                        && best
+                            .map(|(bi, bd)| d < bd || (d == bd && i < bi))
+                            .unwrap_or(true)
+                    {
                         best = Some((i, d));
                     }
                 }
@@ -275,14 +309,20 @@ impl<'a> Gazetteer<'a> {
 
     fn coords(&self, index: usize) -> Option<(f64, f64)> {
         let off = index * PLACE_LEN;
-        Some((i32_at(self.places, off)? as f64 / COORD_SCALE, i32_at(self.places, off + 4)? as f64 / COORD_SCALE))
+        Some((
+            i32_at(self.places, off)? as f64 / COORD_SCALE,
+            i32_at(self.places, off + 4)? as f64 / COORD_SCALE,
+        ))
     }
 
     fn country_field(&self, country: u16, field: usize) -> Option<u32> {
         if country == NONE_U16 {
             return None;
         }
-        u32_at(self.countries, country as usize * COUNTRY_LEN + 2 + field * 4)
+        u32_at(
+            self.countries,
+            country as usize * COUNTRY_LEN + 2 + field * 4,
+        )
     }
 }
 
@@ -324,7 +364,8 @@ impl<'a> Place<'a> {
         if a2 == NONE_U32 {
             return None;
         }
-        self.g.string(u32_at(self.g.admin2, a2 as usize * ADMIN2_LEN)?)
+        self.g
+            .string(u32_at(self.g.admin2, a2 as usize * ADMIN2_LEN)?)
     }
 
     /// English (or main) name of the first-level division.
@@ -333,7 +374,8 @@ impl<'a> Place<'a> {
         if a1 == NONE_U16 {
             return None;
         }
-        self.g.string(u32_at(self.g.admin1, a1 as usize * ADMIN1_LEN)?)
+        self.g
+            .string(u32_at(self.g.admin1, a1 as usize * ADMIN1_LEN)?)
     }
 
     /// Local name of the first-level division.
@@ -342,7 +384,8 @@ impl<'a> Place<'a> {
         if a1 == NONE_U16 {
             return None;
         }
-        self.g.string(u32_at(self.g.admin1, a1 as usize * ADMIN1_LEN + 4)?)
+        self.g
+            .string(u32_at(self.g.admin1, a1 as usize * ADMIN1_LEN + 4)?)
     }
 
     /// ISO 3166-1 alpha-2 code.
@@ -381,13 +424,22 @@ mod tests {
         assert!(Gazetteer::parse(PLACES).is_ok(), "embedded data must parse");
         let mut v2 = PLACES.to_vec();
         v2[4..6].copy_from_slice(&2u16.to_le_bytes());
-        assert_eq!(Gazetteer::parse(&v2).err(), Some(FormatError::UnsupportedVersion(2)));
+        assert_eq!(
+            Gazetteer::parse(&v2).err(),
+            Some(FormatError::UnsupportedVersion(2))
+        );
         let mut magic = PLACES.to_vec();
         magic[0] = b'X';
         assert_eq!(Gazetteer::parse(&magic).err(), Some(FormatError::BadMagic));
         let short = &PLACES[..PLACES.len() - 1];
-        assert!(matches!(Gazetteer::parse(short), Err(FormatError::BadLength { .. })));
-        assert_eq!(Gazetteer::parse(&PLACES[..10]).err(), Some(FormatError::TooShort));
+        assert!(matches!(
+            Gazetteer::parse(short),
+            Err(FormatError::BadLength { .. })
+        ));
+        assert_eq!(
+            Gazetteer::parse(&PLACES[..10]).err(),
+            Some(FormatError::TooShort)
+        );
     }
 
     #[test]

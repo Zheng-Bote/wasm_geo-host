@@ -21,20 +21,39 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
+/// One failure case for `test_ac6_failures_leave_none`: the input file, extra plugin settings
+/// as `(key, value)` pairs, and the expected cause fragment of the warning.
+type FailCase<'a> = (String, Vec<(&'a str, &'a str)>, &'a str);
+
 fn fx(name: &str) -> String {
-    common::repo_root().join("crates/host/tests/fixtures/formats").join(name).to_string_lossy().to_string()
+    common::repo_root()
+        .join("crates/host/tests/fixtures/formats")
+        .join(name)
+        .to_string_lossy()
+        .to_string()
 }
 
 fn face_fx(name: &str) -> String {
-    common::repo_root().join("crates/host/tests/fixtures/faces").join(name).to_string_lossy().to_string()
+    common::repo_root()
+        .join("crates/host/tests/fixtures/faces")
+        .join(name)
+        .to_string_lossy()
+        .to_string()
 }
 
 fn doc(path: &str) -> UnifiedDocument {
     UnifiedDocument::new(
-        format!("doc-{}", Path::new(path).file_name().unwrap().to_string_lossy()),
+        format!(
+            "doc-{}",
+            Path::new(path).file_name().unwrap().to_string_lossy()
+        ),
         FileInfo {
             path: path.to_string(),
-            filename: Path::new(path).file_name().unwrap().to_string_lossy().to_string(),
+            filename: Path::new(path)
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .to_string(),
             size_bytes: 0,
             mime_type: "application/octet-stream".to_string(),
             sha256: None,
@@ -43,13 +62,20 @@ fn doc(path: &str) -> UnifiedDocument {
 }
 
 fn settings(out: &Path, extra: &[(&str, &str)]) -> HashMap<String, String> {
-    let mut map: HashMap<String, String> = extra.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let mut map: HashMap<String, String> = extra
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
     map.insert("output_dir".to_string(), out.to_string_lossy().to_string());
     map
 }
 
 /// Runs `image-convert` natively with real file access.
-fn convert(path: &str, out: &Path, extra: &[(&str, &str)]) -> (UnifiedDocument, Arc<common::LogCaps>) {
+fn convert(
+    path: &str,
+    out: &Path,
+    extra: &[(&str, &str)],
+) -> (UnifiedDocument, Arc<common::LogCaps>) {
     let caps = Arc::new(common::LogCaps::default());
     let ctx = PluginContext::with_settings(caps.clone(), settings(out, extra));
     let d = ImageConvertPlugin::new().process(doc(path), &ctx).unwrap();
@@ -74,8 +100,14 @@ fn reference() -> RgbImage {
 
 fn load_jpeg(path: &str) -> RgbImage {
     let bytes = std::fs::read(path).unwrap();
-    assert!(bytes.starts_with(&[0xFF, 0xD8, 0xFF]), "{} is not a JPEG", path);
-    image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).unwrap().to_rgb8()
+    assert!(
+        bytes.starts_with(&[0xFF, 0xD8, 0xFF]),
+        "{} is not a JPEG",
+        path
+    );
+    image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg)
+        .unwrap()
+        .to_rgb8()
 }
 
 /// Marker segments of a JPEG before the first scan: `(marker, payload)`.
@@ -109,17 +141,26 @@ fn jpeg_icc(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn files_in(dir: &Path) -> Vec<PathBuf> {
-    std::fs::read_dir(dir).map(|r| r.filter_map(|e| e.ok()).map(|e| e.path()).collect()).unwrap_or_default()
+    std::fs::read_dir(dir)
+        .map(|r| r.filter_map(|e| e.ok()).map(|e| e.path()).collect())
+        .unwrap_or_default()
 }
 
 fn component_config(out: &Path) -> AppConfig {
     let mut config = common::with_components(AppConfig::default());
     config.component_cache = false;
     let ic = config.plugins.get_mut("image-convert").unwrap();
-    ic.settings.insert("output_dir".to_string(), out.join("working").to_string_lossy().to_string());
+    ic.settings.insert(
+        "output_dir".to_string(),
+        out.join("working").to_string_lossy().to_string(),
+    );
     let pr = config.plugins.get_mut("privacy-redact").unwrap();
-    pr.settings.insert("output_dir".to_string(), out.join("redacted").to_string_lossy().to_string());
-    pr.settings.insert("style".to_string(), "blackout".to_string());
+    pr.settings.insert(
+        "output_dir".to_string(),
+        out.join("redacted").to_string_lossy().to_string(),
+    );
+    pr.settings
+        .insert("style".to_string(), "blackout".to_string());
     config
 }
 
@@ -139,7 +180,9 @@ fn test_ac1_all_formats_to_jpeg() {
     ] {
         let start = Instant::now();
         let (d, caps) = convert(&fx(name), &out, &[]);
-        let w = d.working_image.unwrap_or_else(|| panic!("{}: no working image, {:?}", name, caps.warnings()));
+        let w = d
+            .working_image
+            .unwrap_or_else(|| panic!("{}: no working image, {:?}", name, caps.warnings()));
         eprintln!("{}: {:?}", name, start.elapsed());
         assert!(w.converted, "{}", name);
         assert_eq!(w.source_format, format, "{}", name);
@@ -149,7 +192,12 @@ fn test_ac1_all_formats_to_jpeg() {
         assert_eq!(img.dimensions(), reference.dimensions(), "{}", name);
         let p = psnr(&img, &reference);
         assert!(p >= 35.0, "{}: PSNR {:.1} dB", name, p);
-        assert!(caps.warnings().is_empty(), "{}: {:?}", name, caps.warnings());
+        assert!(
+            caps.warnings().is_empty(),
+            "{}: {:?}",
+            name,
+            caps.warnings()
+        );
     }
     let _ = std::fs::remove_dir_all(&out);
 }
@@ -161,7 +209,16 @@ fn test_ac2_plain_jpeg_passthrough() {
     let src = face_fx("apollo11.jpg");
     let (d, caps) = convert(&src, &out, &[]);
     let w = d.working_image.clone().expect("working image");
-    assert_eq!(w, WorkingImage { path: src.clone(), source_format: "jpeg".to_string(), width: 1600, height: 1257, converted: false });
+    assert_eq!(
+        w,
+        WorkingImage {
+            path: src.clone(),
+            source_format: "jpeg".to_string(),
+            width: 1600,
+            height: 1257,
+            converted: false
+        }
+    );
     assert_eq!(pixel_source(&d), src);
     assert!(caps.writes.lock().unwrap().is_empty());
     assert!(files_in(&out).is_empty());
@@ -173,9 +230,15 @@ fn test_ac2_plain_jpeg_passthrough() {
 fn test_ac3_rotation_exif_and_irot() {
     let out = common::temp_dir("ic_ac3");
     let rotated = image::imageops::rotate90(&reference());
-    for (name, format) in [("apollo11-rot90.jpg", "jpeg"), ("apollo11-rot90.heic", "heic"), ("apollo11-rot90.avif", "avif")] {
+    for (name, format) in [
+        ("apollo11-rot90.jpg", "jpeg"),
+        ("apollo11-rot90.heic", "heic"),
+        ("apollo11-rot90.avif", "avif"),
+    ] {
         let (d, caps) = convert(&fx(name), &out, &[]);
-        let w = d.working_image.unwrap_or_else(|| panic!("{}: {:?}", name, caps.warnings()));
+        let w = d
+            .working_image
+            .unwrap_or_else(|| panic!("{}: {:?}", name, caps.warnings()));
         assert!(w.converted, "{}", name);
         assert_eq!(w.source_format, format);
         assert_eq!((w.width, w.height), (503, 640), "{}", name);
@@ -198,11 +261,21 @@ fn test_ac4_alpha_on_white() {
     // Columns 0..40 were transparent; leave a margin for JPEG ringing at the edge.
     for y in 0..126 {
         for x in 0..36 {
-            assert!(img.get_pixel(x, y).0.iter().all(|c| *c >= 245), "pixel {},{} = {:?}", x, y, img.get_pixel(x, y));
+            assert!(
+                img.get_pixel(x, y).0.iter().all(|c| *c >= 245),
+                "pixel {},{} = {:?}",
+                x,
+                y,
+                img.get_pixel(x, y)
+            );
         }
     }
     // The opaque part keeps the photo (mean clearly below white).
-    let mean: f64 = (48..160).flat_map(|x| (0..126).map(move |y| (x, y))).map(|(x, y)| img.get_pixel(x, y).0[0] as f64).sum::<f64>() / (112.0 * 126.0);
+    let mean: f64 = (48..160)
+        .flat_map(|x| (0..126).map(move |y| (x, y)))
+        .map(|(x, y)| img.get_pixel(x, y).0[0] as f64)
+        .sum::<f64>()
+        / (112.0 * 126.0);
     assert!(mean < 200.0, "mean {}", mean);
     let _ = std::fs::remove_dir_all(&out);
 }
@@ -216,16 +289,35 @@ fn test_ac5_no_metadata_but_icc() {
         let (d, _) = convert(&fx(name), &out, &[]);
         let bytes = std::fs::read(d.working_image.unwrap().path).unwrap();
         let segments = jpeg_segments(&bytes);
-        assert!(!segments.iter().any(|(m, _)| *m == 0xE1), "{}: APP1 (EXIF/XMP) present", name);
-        assert!(!segments.iter().any(|(m, _)| *m == 0xED), "{}: APP13 (IPTC) present", name);
+        assert!(
+            !segments.iter().any(|(m, _)| *m == 0xE1),
+            "{}: APP1 (EXIF/XMP) present",
+            name
+        );
+        assert!(
+            !segments.iter().any(|(m, _)| *m == 0xED),
+            "{}: APP13 (IPTC) present",
+            name
+        );
     }
     let icc = std::fs::read(fx("test-gamma22.icc")).unwrap();
     for name in ["apollo11-icc.png", "apollo11-icc.heic"] {
         let (d, caps) = convert(&fx(name), &out, &[]);
-        let w = d.working_image.unwrap_or_else(|| panic!("{}: {:?}", name, caps.warnings()));
+        let w = d
+            .working_image
+            .unwrap_or_else(|| panic!("{}: {:?}", name, caps.warnings()));
         let bytes = std::fs::read(&w.path).unwrap();
-        assert_eq!(jpeg_icc(&bytes).as_deref(), Some(icc.as_slice()), "{}: ICC profile not embedded", name);
-        assert!(!jpeg_segments(&bytes).iter().any(|(m, _)| *m == 0xE1), "{}", name);
+        assert_eq!(
+            jpeg_icc(&bytes).as_deref(),
+            Some(icc.as_slice()),
+            "{}: ICC profile not embedded",
+            name
+        );
+        assert!(
+            !jpeg_segments(&bytes).iter().any(|(m, _)| *m == 0xE1),
+            "{}",
+            name
+        );
     }
     let _ = std::fs::remove_dir_all(&out);
 }
@@ -238,13 +330,21 @@ fn test_ac6_failures_leave_none() {
         let bytes = std::fs::read(face_fx("apollo11.jpg")).unwrap();
         common::write_file(&out, "trunc.jpg", &bytes[..bytes.len() / 2])
     };
-    let cases: Vec<(String, Vec<(&str, &str)>, &str)> = vec![
-        (out.join("missing.heic").to_string_lossy().to_string(), vec![], "cannot read"),
+    let cases: Vec<FailCase> = vec![
+        (
+            out.join("missing.heic").to_string_lossy().to_string(),
+            vec![],
+            "cannot read",
+        ),
         (fx("apollo11-trunc.heic"), vec![], "HEIC"),
         (fx("apollo11-trunc.avif"), vec![], "AVIF"),
         (truncated_jpeg, vec![], "truncated JPEG"),
         (fx("apollo11.gif"), vec![], "unsupported format"),
-        (fx("gradient-48mp.heic"), vec![("max_pixels", "40000000")], "exceed max_pixels 40000000"),
+        (
+            fx("gradient-48mp.heic"),
+            vec![("max_pixels", "40000000")],
+            "exceed max_pixels 40000000",
+        ),
     ];
     let work = out.join("working");
     for (path, extra, cause) in cases {
@@ -252,7 +352,9 @@ fn test_ac6_failures_leave_none() {
         assert!(d.working_image.is_none(), "{}", path);
         let warnings = caps.warnings();
         assert!(
-            warnings.iter().any(|w| w.starts_with("image-convert:") && w.contains(&path) && w.contains(cause)),
+            warnings
+                .iter()
+                .any(|w| w.starts_with("image-convert:") && w.contains(&path) && w.contains(cause)),
             "{}: {:?}",
             path,
             warnings
@@ -269,11 +371,17 @@ fn test_ac7_cache_reuse() {
     let out = common::temp_dir("ic_ac7");
     let src = fx("apollo11.heic");
     let hex = format!("{:x}", Sha256::digest(std::fs::read(&src).unwrap()));
-    assert_eq!(working_file_name(&std::fs::read(&src).unwrap()), format!("{}.working.jpg", hex));
+    assert_eq!(
+        working_file_name(&std::fs::read(&src).unwrap()),
+        format!("{}.working.jpg", hex)
+    );
 
     let (first, caps1) = convert(&src, &out, &[]);
     let first = first.working_image.unwrap();
-    assert_eq!(first.path, format!("{}/{}.working.jpg", out.to_string_lossy(), hex));
+    assert_eq!(
+        first.path,
+        format!("{}/{}.working.jpg", out.to_string_lossy(), hex)
+    );
     assert_eq!(caps1.writes.lock().unwrap().len(), 1);
     let content = std::fs::read(&first.path).unwrap();
     let modified = std::fs::metadata(&first.path).unwrap().modified().unwrap();
@@ -282,7 +390,10 @@ fn test_ac7_cache_reuse() {
     assert_eq!(second.working_image.unwrap(), first);
     assert!(caps2.writes.lock().unwrap().is_empty());
     assert_eq!(std::fs::read(&first.path).unwrap(), content);
-    assert_eq!(std::fs::metadata(&first.path).unwrap().modified().unwrap(), modified);
+    assert_eq!(
+        std::fs::metadata(&first.path).unwrap().modified().unwrap(),
+        modified
+    );
     let _ = std::fs::remove_dir_all(&out);
 }
 
@@ -293,7 +404,10 @@ fn test_ac8_faces_redacted_for_heic_avif_webp() {
     let rt = PluginRuntime::new(component_config(&out)).unwrap();
     for name in ["apollo11.heic", "apollo11.avif", "apollo11.webp"] {
         let d = rt.execute_plugin("image-convert", doc(&fx(name))).unwrap();
-        let w = d.working_image.clone().unwrap_or_else(|| panic!("{}: no working image", name));
+        let w = d
+            .working_image
+            .clone()
+            .unwrap_or_else(|| panic!("{}: no working image", name));
         assert!(w.converted);
         let d = rt.execute_plugin("face-detection", d).unwrap();
         assert_eq!(d.faces.as_ref().map(|f| f.faces.len()), Some(3), "{}", name);
@@ -326,7 +440,10 @@ fn test_ac9_pixel_plugins_read_working_image() {
     };
     let run = |plugin: &dyn Plugin, d: UnifiedDocument, extra: &[(&str, &str)]| {
         let caps = Arc::new(common::LogCaps::default());
-        let map: HashMap<String, String> = extra.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let map: HashMap<String, String> = extra
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
         let ctx = PluginContext::with_settings(caps.clone(), map);
         let d = plugin.process(d, &ctx).unwrap();
         let reads = caps.reads.lock().unwrap().clone();
@@ -336,13 +453,24 @@ fn test_ac9_pixel_plugins_read_working_image() {
     let redacted = out.join("redacted").to_string_lossy().to_string();
 
     for use_working in [true, false] {
-        let base = if use_working { with_working(doc(&original)) } else { doc(&original) };
-        let expected = if use_working { working.clone() } else { original.clone() };
+        let base = if use_working {
+            with_working(doc(&original))
+        } else {
+            doc(&original)
+        };
+        let expected = if use_working {
+            working.clone()
+        } else {
+            original.clone()
+        };
 
         // face-detection (real YuNet): 3 faces only in the working image.
         let (d, reads) = run(&FaceDetectionPlugin::new(), base.clone(), &[]);
         assert_eq!(reads, vec![expected.clone()]);
-        assert_eq!(d.faces.as_ref().unwrap().faces.len(), if use_working { 3 } else { 0 });
+        assert_eq!(
+            d.faces.as_ref().unwrap().faces.len(),
+            if use_working { 3 } else { 0 }
+        );
 
         // privacy-redact: the redacted copy has the size of the image it read.
         let (d, reads) = run(&PrivacyRedactPlugin::new(), d, &[("output_dir", &redacted)]);
@@ -355,24 +483,42 @@ fn test_ac9_pixel_plugins_read_working_image() {
         }
 
         // ocr-text and ai-tagging (test engines whose output is the byte length they read).
-        let (d, reads) = run(&OcrTextPlugin::with_engine(Box::new(common::ByteLenOcrEngine)), base.clone(), &[]);
+        let (d, reads) = run(
+            &OcrTextPlugin::with_engine(Box::new(common::ByteLenOcrEngine)),
+            base.clone(),
+            &[],
+        );
         assert_eq!(reads, vec![expected.clone()]);
         let len = std::fs::read(&expected).unwrap().len();
         assert_eq!(d.ocr.unwrap().combined_text, format!("bytes {}", len));
-        let (d, reads) = run(&AiTaggingPlugin::with_model(Box::new(common::ByteLenVisionModel)), base.clone(), &[]);
+        let (d, reads) = run(
+            &AiTaggingPlugin::with_model(Box::new(common::ByteLenVisionModel)),
+            base.clone(),
+            &[],
+        );
         assert_eq!(reads, vec![expected.clone()]);
         assert_eq!(d.ai.unwrap().tags[0].label, format!("bytes {}", len));
 
         // thumbnail: aspect ratio of the image read.
-        let (d, reads) = run(&ThumbnailPlugin::new(), base.clone(), &[("output_dir", &thumbs), ("variants", "256")]);
+        let (d, reads) = run(
+            &ThumbnailPlugin::new(),
+            base.clone(),
+            &[("output_dir", &thumbs), ("variants", "256")],
+        );
         assert_eq!(reads, vec![expected.clone()]);
         let t = &d.thumbnails[0];
-        assert_eq!((t.width, t.height), if use_working { (256, 201) } else { (256, 256) });
+        assert_eq!(
+            (t.width, t.height),
+            if use_working { (256, 201) } else { (256, 256) }
+        );
 
         // duplicate: SHA-256 of the original file, dHash of the image read.
         let (d, reads) = run(&DuplicatePlugin::new(), base.clone(), &[]);
         let dup = d.duplicate.unwrap();
-        assert_eq!(dup.sha256, format!("{:x}", Sha256::digest(std::fs::read(&original).unwrap())));
+        assert_eq!(
+            dup.sha256,
+            format!("{:x}", Sha256::digest(std::fs::read(&original).unwrap()))
+        );
         assert_eq!(dup.phash, compute_dhash(&std::fs::read(&expected).unwrap()));
         if use_working {
             assert_eq!(reads, vec![original.clone(), working.clone()]);
@@ -389,7 +535,9 @@ fn test_ac9_pixel_plugins_read_working_image() {
 fn test_ac10_rotated_jpeg_faces_and_redaction() {
     let out = common::temp_dir("ic_ac10");
     let rt = PluginRuntime::new(component_config(&out)).unwrap();
-    let d = rt.execute_plugin("image-convert", doc(&fx("apollo11-rot90.jpg"))).unwrap();
+    let d = rt
+        .execute_plugin("image-convert", doc(&fx("apollo11-rot90.jpg")))
+        .unwrap();
     let w = d.working_image.clone().expect("working image");
     assert_eq!((w.width, w.height), (503, 640));
     let d = rt.execute_plugin("face-detection", d).unwrap();
@@ -400,14 +548,31 @@ fn test_ac10_rotated_jpeg_faces_and_redaction() {
     let redacted = load_jpeg(d.privacy.unwrap().redacted_image_path.as_deref().unwrap());
     assert_eq!(redacted.dimensions(), (503, 640));
     for f in &faces {
-        assert!(f.bbox.x >= 0.0 && f.bbox.y >= 0.0 && f.bbox.x + f.bbox.width <= 1.0 && f.bbox.y + f.bbox.height <= 1.0);
+        assert!(
+            f.bbox.x >= 0.0
+                && f.bbox.y >= 0.0
+                && f.bbox.x + f.bbox.width <= 1.0
+                && f.bbox.y + f.bbox.height <= 1.0
+        );
         let cx = ((f.bbox.x + f.bbox.width / 2.0) * 503.0) as u32;
         let cy = ((f.bbox.y + f.bbox.height / 2.0) * 640.0) as u32;
-        assert_eq!(redacted.get_pixel(cx, cy).0, [0, 0, 0], "face centre of {} is not blacked out", f.id);
+        assert_eq!(
+            redacted.get_pixel(cx, cy).0,
+            [0, 0, 0],
+            "face centre of {} is not blacked out",
+            f.id
+        );
         assert_ne!(working.get_pixel(cx, cy).0, [0, 0, 0]);
     }
     let (o, r) = (working.get_pixel(3, 3).0, redacted.get_pixel(3, 3).0);
-    assert!(o.iter().zip(r.iter()).all(|(a, b)| (*a as i32 - *b as i32).abs() <= 8), "{:?} vs {:?}", o, r);
+    assert!(
+        o.iter()
+            .zip(r.iter())
+            .all(|(a, b)| (*a as i32 - *b as i32).abs() <= 8),
+        "{:?} vs {:?}",
+        o,
+        r
+    );
     let _ = std::fs::remove_dir_all(&out);
 }
 
@@ -417,19 +582,35 @@ fn test_ac11_enabled_first_after_metadata() {
     let root = common::repo_root();
     let mut configs = vec![("default".to_string(), AppConfig::default())];
     for name in common::PROFILES {
-        configs.push((name.to_string(), AppConfig::load_from_file(root.join(name)).unwrap()));
+        configs.push((
+            name.to_string(),
+            AppConfig::load_from_file(root.join(name)).unwrap(),
+        ));
     }
     for (name, cfg) in configs {
-        assert_eq!(&cfg.pipeline[..2], &["metadata".to_string(), "image-convert".to_string()], "{}", name);
+        assert_eq!(
+            &cfg.pipeline[..2],
+            &["metadata".to_string(), "image-convert".to_string()],
+            "{}",
+            name
+        );
         let ic = &cfg.plugins["image-convert"];
         assert!(ic.enabled, "{}", name);
         assert_eq!(ic.capabilities, vec!["filesystem".to_string()], "{}", name);
         let (limits, warnings) = cfg.plugin_limits("image-convert");
         assert!(warnings.is_empty(), "{}: {:?}", name, warnings);
-        assert!(limits.max_memory_bytes >= 1_073_741_824 && limits.timeout_ms >= 30_000, "{}: {:?}", name, limits);
+        assert!(
+            limits.max_memory_bytes >= 1_073_741_824 && limits.timeout_ms >= 30_000,
+            "{}: {:?}",
+            name,
+            limits
+        );
     }
     let makefile = std::fs::read_to_string(root.join("Makefile")).unwrap();
-    assert!(makefile.contains("PLUGINS := metadata image-convert "), "Makefile PLUGINS");
+    assert!(
+        makefile.contains("PLUGINS := metadata image-convert "),
+        "Makefile PLUGINS"
+    );
 }
 
 // image-convert AC-11: a 48 MP HEIC (8064 x 6048) runs through the host within the limits of AppConfig::default()
@@ -439,9 +620,13 @@ fn test_ac11_48mp_heic_within_limits() {
     let config = component_config(&out);
     let rt = PluginRuntime::new(config).unwrap();
     let start = Instant::now();
-    let d = rt.execute_plugin("image-convert", doc(&fx("gradient-48mp.heic"))).unwrap();
+    let d = rt
+        .execute_plugin("image-convert", doc(&fx("gradient-48mp.heic")))
+        .unwrap();
     eprintln!("48 MP HEIC via host: {:?}", start.elapsed());
-    let w = d.working_image.expect("working image within the default limits");
+    let w = d
+        .working_image
+        .expect("working image within the default limits");
     assert_eq!((w.width, w.height, w.converted), (8064, 6048, true));
     assert_eq!(image::image_dimensions(&w.path).unwrap(), (8064, 6048));
     let _ = std::fs::remove_dir_all(&out);
@@ -452,12 +637,24 @@ fn test_ac11_48mp_heic_within_limits() {
 fn test_ac12_working_image_roundtrip() {
     let wit = std::fs::read_to_string(common::repo_root().join("wit/media-plugin.wit")).unwrap();
     // WIT 0.3.0 introduced working-image; 0.4.0 (ADR 0015) keeps it.
-    assert!(wit.starts_with("package wasmgeohost:media@0.3.0;") || wit.starts_with("package wasmgeohost:media@0.4.0;"));
-    assert!(wit.contains("record working-image") && wit.contains("working-image: option<working-image>"));
+    assert!(
+        wit.starts_with("package wasmgeohost:media@0.3.0;")
+            || wit.starts_with("package wasmgeohost:media@0.4.0;")
+    );
+    assert!(
+        wit.contains("record working-image")
+            && wit.contains("working-image: option<working-image>")
+    );
 
     let out = common::temp_dir("ic_ac12");
     let mut d = doc(&face_fx("apollo11.jpg"));
-    let w = WorkingImage { path: "/x/ü ß.working.jpg".to_string(), source_format: "heic".to_string(), width: 4032, height: 3024, converted: true };
+    let w = WorkingImage {
+        path: "/x/ü ß.working.jpg".to_string(),
+        source_format: "heic".to_string(),
+        width: 4032,
+        height: 3024,
+        converted: true,
+    };
     d.working_image = Some(w.clone());
     // countryflag does not touch working_image; the document passes the WIT boundary twice.
     let mut config = common::with_components(AppConfig::default());
@@ -473,7 +670,12 @@ fn test_ac12_working_image_roundtrip() {
     // Older documents without the field stay readable.
     let old = serde_json::to_string(&doc("/a.jpg")).unwrap();
     assert!(!old.contains("working_image"));
-    assert_eq!(serde_json::from_str::<UnifiedDocument>(&old).unwrap().working_image, None);
+    assert_eq!(
+        serde_json::from_str::<UnifiedDocument>(&old)
+            .unwrap()
+            .working_image,
+        None
+    );
     let _ = std::fs::remove_dir_all(&out);
 }
 
@@ -485,8 +687,12 @@ fn test_ac13_bmp_and_working_jpg() {
     assert_eq!(detect_mime_type(Path::new("/photos/scan.bmp")), "image/bmp");
     assert!(is_supported_media_file(Path::new("/photos/a.heif")));
     assert_eq!(detect_mime_type(Path::new("/photos/a.heif")), "image/heif");
-    assert!(!is_supported_media_file(Path::new("/photos/abc.working.jpg")));
-    assert!(!is_supported_media_file(Path::new("/photos/abc.redacted.jpg")));
+    assert!(!is_supported_media_file(Path::new(
+        "/photos/abc.working.jpg"
+    )));
+    assert!(!is_supported_media_file(Path::new(
+        "/photos/abc.redacted.jpg"
+    )));
     assert!(is_supported_media_file(Path::new("/photos/working.jpg")));
 }
 
@@ -494,7 +700,14 @@ fn test_ac13_bmp_and_working_jpg() {
 #[test]
 fn test_ac14_invalid_settings() {
     let defaults = ImageConvertSettings::default();
-    assert_eq!((defaults.output_dir.as_str(), defaults.quality, defaults.max_pixels), ("cache/working", 95, 50_000_000));
+    assert_eq!(
+        (
+            defaults.output_dir.as_str(),
+            defaults.quality,
+            defaults.max_pixels
+        ),
+        ("cache/working", 95, 50_000_000)
+    );
     for (key, value, expected) in [
         ("quality", "0", (1, 50_000_000)),
         ("quality", "101", (100, 50_000_000)),
@@ -507,10 +720,21 @@ fn test_ac14_invalid_settings() {
         let s = ImageConvertSettings::parse(&defaults, &map, &caps);
         assert_eq!((s.quality, s.max_pixels), expected, "{}={}", key, value);
         let warnings = caps.warnings();
-        assert!(warnings.iter().any(|w| w.contains("image-convert") && w.contains(key) && w.contains(value)), "{}={}: {:?}", key, value, warnings);
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("image-convert") && w.contains(key) && w.contains(value)),
+            "{}={}: {:?}",
+            key,
+            value,
+            warnings
+        );
     }
     let caps = common::LogCaps::default();
-    let map = HashMap::from([("quality".to_string(), "80".to_string()), ("max_pixels".to_string(), "1000000".to_string())]);
+    let map = HashMap::from([
+        ("quality".to_string(), "80".to_string()),
+        ("max_pixels".to_string(), "1000000".to_string()),
+    ]);
     let s = ImageConvertSettings::parse(&defaults, &map, &caps);
     assert_eq!((s.quality, s.max_pixels), (80, 1_000_000));
     assert!(caps.warnings().is_empty());
@@ -522,14 +746,22 @@ fn test_ac15_sources_and_notice() {
     let root = common::repo_root();
     let dir = root.join("crates/host/tests/fixtures/formats");
     let sources = std::fs::read_to_string(dir.join("SOURCES.md")).unwrap();
-    assert!(sources.contains("apollo11.jpg") && sources.contains("Public domain") && sources.contains("generate.sh"));
+    assert!(
+        sources.contains("apollo11.jpg")
+            && sources.contains("Public domain")
+            && sources.contains("generate.sh")
+    );
     for path in files_in(&dir) {
         let name = path.file_name().unwrap().to_string_lossy().to_string();
         if name == "SOURCES.md" {
             continue;
         }
         let hash = format!("{:x}", Sha256::digest(std::fs::read(&path).unwrap()));
-        assert!(sources.contains(&format!("`{}`: `{}`", name, hash)), "SOURCES.md lacks the SHA-256 of {}", name);
+        assert!(
+            sources.contains(&format!("`{}`: `{}`", name, hash)),
+            "SOURCES.md lacks the SHA-256 of {}",
+            name
+        );
     }
     for file in ["NOTICE", "plugins/image-convert/README.md"] {
         let text = std::fs::read_to_string(root.join(file)).unwrap();
@@ -540,14 +772,31 @@ fn test_ac15_sources_and_notice() {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
     let tree = std::process::Command::new(cargo)
         .current_dir(&root)
-        .args(["tree", "-p", "flagme-plugin-image-convert", "--target", "wasm32-wasip2", "-e", "normal,build", "--prefix", "none"])
+        .args([
+            "tree",
+            "-p",
+            "flagme-plugin-image-convert",
+            "--target",
+            "wasm32-wasip2",
+            "-e",
+            "normal,build",
+            "--prefix",
+            "none",
+        ])
         .output()
         .unwrap();
     assert!(tree.status.success());
     let tree = String::from_utf8(tree.stdout).unwrap();
     for line in tree.lines() {
         let krate = line.split_whitespace().next().unwrap_or("");
-        assert!(!krate.ends_with("-sys") && krate != "cc" && krate != "cmake", "C dependency: {}", line);
+        assert!(
+            !krate.ends_with("-sys") && krate != "cc" && krate != "cmake",
+            "C dependency: {}",
+            line
+        );
     }
-    assert!(tree.lines().any(|l| l.starts_with("heic-rs v0.1.5")) && tree.lines().any(|l| l.starts_with("oxideav-avif v0.0.18")));
+    assert!(
+        tree.lines().any(|l| l.starts_with("heic-rs v0.1.5"))
+            && tree.lines().any(|l| l.starts_with("oxideav-avif v0.0.18"))
+    );
 }

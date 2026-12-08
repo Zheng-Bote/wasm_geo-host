@@ -1,9 +1,12 @@
-use wasm_geo_models::*;
+use crate::sync::lock_unpoisoned;
+use rusqlite::{
+    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+};
 use std::collections::HashMap;
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use wasm_geo_models::*;
 
 /// Search result item returned by full-text search.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -62,7 +65,11 @@ impl Storage {
     /// records into memory. `Err` if the database cannot be opened or the schema not applied (ADR 0016).
     pub fn init_schema(&self) -> anyhow::Result<()> {
         self.open(Access::Write)
-            .and_then(|conn| MIGRATIONS.iter().try_for_each(|sql| conn.execute_batch(sql)))
+            .and_then(|conn| {
+                MIGRATIONS
+                    .iter()
+                    .try_for_each(|sql| conn.execute_batch(sql))
+            })
             .map_err(|e| anyhow::anyhow!("cannot initialise database {}: {}", self.db_path, e))?;
 
         self.load_existing_from_disk();
@@ -102,12 +109,15 @@ impl Storage {
         for json in stmt.query_map([], |row| row.get::<_, String>(0))? {
             match serde_json::from_str::<UnifiedDocument>(&json?) {
                 Ok(doc) => self.cache_document_in_memory(&doc),
-                Err(e) => tracing::warn!(db = %self.db_path, error = %e, "skipping unreadable document in documents_store"),
+                Err(e) => {
+                    tracing::warn!(db = %self.db_path, error = %e, "skipping unreadable document in documents_store")
+                }
             }
         }
 
         // 2. Rows of the relational tables that are not in documents_store
-        let mut stmt = conn.prepare("SELECT id, file_path, filename, size_bytes, mime_type, sha256 FROM photos")?;
+        let mut stmt = conn
+            .prepare("SELECT id, file_path, filename, size_bytes, mime_type, sha256 FROM photos")?;
         let rows = stmt.query_map([], |row| {
             let sha256: Option<String> = row.get(5)?;
             Ok((
@@ -123,10 +133,12 @@ impl Storage {
         })?;
         for row in rows {
             let (id, file_info) = row?;
-            self.photos.lock().unwrap().entry(id).or_insert(file_info);
+            lock_unpoisoned(&self.photos).entry(id).or_insert(file_info);
         }
 
-        let mut stmt = conn.prepare("SELECT country_code, country_name, flag_emoji, continent, region FROM countries")?;
+        let mut stmt = conn.prepare(
+            "SELECT country_code, country_name, flag_emoji, continent, region FROM countries",
+        )?;
         let rows = stmt.query_map([], |row| {
             Ok(CountryInfo {
                 country_code: row.get(0)?,
@@ -138,7 +150,9 @@ impl Storage {
         })?;
         for row in rows {
             let country = row?;
-            self.countries.lock().unwrap().entry(country.country_code.clone()).or_insert(country);
+            lock_unpoisoned(&self.countries)
+                .entry(country.country_code.clone())
+                .or_insert(country);
         }
 
         let mut stmt = conn.prepare(
@@ -168,67 +182,67 @@ impl Storage {
         })?;
         for row in rows {
             let (id, loc) = row?;
-            self.locations.lock().unwrap().entry(id).or_insert(loc);
+            lock_unpoisoned(&self.locations).entry(id).or_insert(loc);
         }
         Ok(())
     }
 
     fn cache_document_in_memory(&self, doc: &UnifiedDocument) {
-        let mut photos = self.photos.lock().unwrap();
+        let mut photos = lock_unpoisoned(&self.photos);
         photos.insert(doc.id.clone(), doc.file.clone());
 
         if let Some(meta) = &doc.metadata {
-            let mut metadata = self.metadata.lock().unwrap();
+            let mut metadata = lock_unpoisoned(&self.metadata);
             metadata.insert(doc.id.clone(), meta.clone());
         }
 
         if let Some(loc) = &doc.location {
-            let mut locations = self.locations.lock().unwrap();
+            let mut locations = lock_unpoisoned(&self.locations);
             locations.insert(doc.id.clone(), loc.clone());
         }
 
         if let Some(country) = &doc.country {
-            let mut countries = self.countries.lock().unwrap();
+            let mut countries = lock_unpoisoned(&self.countries);
             countries.insert(country.country_code.clone(), country.clone());
         }
 
         if !doc.thumbnails.is_empty() {
-            let mut thumbnails = self.thumbnails.lock().unwrap();
+            let mut thumbnails = lock_unpoisoned(&self.thumbnails);
             thumbnails.insert(doc.id.clone(), doc.thumbnails.clone());
         }
 
         if let Some(ai) = &doc.ai {
-            let mut ai_tags = self.ai_tags.lock().unwrap();
+            let mut ai_tags = lock_unpoisoned(&self.ai_tags);
             ai_tags.insert(doc.id.clone(), ai.clone());
         }
 
         if let Some(dup) = &doc.duplicate {
-            let mut duplicates = self.duplicates.lock().unwrap();
+            let mut duplicates = lock_unpoisoned(&self.duplicates);
             duplicates.insert(doc.id.clone(), dup.clone());
         }
 
         if let Some(tl) = &doc.timeline {
-            let mut timelines = self.timelines.lock().unwrap();
+            let mut timelines = lock_unpoisoned(&self.timelines);
             timelines.insert(doc.id.clone(), tl.clone());
         }
 
         if let Some(w) = &doc.weather {
-            let mut weather = self.weather.lock().unwrap();
+            let mut weather = lock_unpoisoned(&self.weather);
             weather.insert(doc.id.clone(), w.clone());
         }
 
         if let Some(o) = &doc.ocr {
-            let mut ocr = self.ocr.lock().unwrap();
+            let mut ocr = lock_unpoisoned(&self.ocr);
             ocr.insert(doc.id.clone(), o.clone());
         }
 
         if let Some(f) = &doc.faces {
-            let mut faces = self.faces.lock().unwrap();
+            let mut faces = lock_unpoisoned(&self.faces);
             faces.insert(doc.id.clone(), f.clone());
         }
 
         if let Some(p) = &doc.privacy {
-            let mut privacy = self.privacy.lock().unwrap();
+            let mut privacy = lock_unpoisoned(&self.privacy);
             privacy.insert(doc.id.clone(), p.clone());
         }
     }
@@ -264,7 +278,10 @@ impl Storage {
         self.write(|tx| {
             tx.execute("DELETE FROM photos WHERE id = ?1", [&doc.id])?;
             for table in PER_PHOTO_TABLES {
-                tx.execute(&format!("DELETE FROM {} WHERE photo_id = ?1", table), [&doc.id])?;
+                tx.execute(
+                    &format!("DELETE FROM {} WHERE photo_id = ?1", table),
+                    [&doc.id],
+                )?;
             }
             write_document(tx, doc)?;
             tx.execute_batch(PERSONS_FIXUP_SQL)
@@ -278,41 +295,36 @@ impl Storage {
 
     /// Drops every in-memory entry of one photo (countries are shared and stay).
     fn remove_from_memory(&self, id: &str) {
-        self.photos.lock().unwrap().remove(id);
-        self.metadata.lock().unwrap().remove(id);
-        self.locations.lock().unwrap().remove(id);
-        self.thumbnails.lock().unwrap().remove(id);
-        self.ai_tags.lock().unwrap().remove(id);
-        self.duplicates.lock().unwrap().remove(id);
-        self.timelines.lock().unwrap().remove(id);
-        self.weather.lock().unwrap().remove(id);
-        self.ocr.lock().unwrap().remove(id);
-        self.faces.lock().unwrap().remove(id);
-        self.privacy.lock().unwrap().remove(id);
+        lock_unpoisoned(&self.photos).remove(id);
+        lock_unpoisoned(&self.metadata).remove(id);
+        lock_unpoisoned(&self.locations).remove(id);
+        lock_unpoisoned(&self.thumbnails).remove(id);
+        lock_unpoisoned(&self.ai_tags).remove(id);
+        lock_unpoisoned(&self.duplicates).remove(id);
+        lock_unpoisoned(&self.timelines).remove(id);
+        lock_unpoisoned(&self.weather).remove(id);
+        lock_unpoisoned(&self.ocr).remove(id);
+        lock_unpoisoned(&self.faces).remove(id);
+        lock_unpoisoned(&self.privacy).remove(id);
     }
 
     /// IDs of all stored documents, sorted.
     pub fn document_ids(&self) -> Vec<String> {
         self.load_existing_from_disk();
-        let mut ids: Vec<String> = self.photos.lock().unwrap().keys().cloned().collect();
+        let mut ids: Vec<String> = lock_unpoisoned(&self.photos).keys().cloned().collect();
         ids.sort();
         ids
     }
 
     /// Files that stored documents reference as display images: thumbnail files and redacted images.
     pub fn referenced_files(&self) -> std::collections::HashSet<String> {
-        let mut files: std::collections::HashSet<String> = self
-            .thumbnails
-            .lock()
-            .unwrap()
+        let mut files: std::collections::HashSet<String> = lock_unpoisoned(&self.thumbnails)
             .values()
             .flatten()
             .map(|t| t.path.clone())
             .collect();
         files.extend(
-            self.privacy
-                .lock()
-                .unwrap()
+            lock_unpoisoned(&self.privacy)
                 .values()
                 .filter_map(|p| p.redacted_image_path.clone()),
         );
@@ -394,7 +406,8 @@ fn embedding_blob(values: &[f32]) -> Vec<u8> {
 /// Embedding from a BLOB of little-endian `f32`; `None` if its length is not a multiple of 4.
 fn embedding_from_blob(bytes: &[u8]) -> Option<Vec<f32>> {
     let (chunks, rest) = bytes.as_chunks::<4>();
-    rest.is_empty().then(|| chunks.iter().map(|c| f32::from_le_bytes(*c)).collect())
+    rest.is_empty()
+        .then(|| chunks.iter().map(|c| f32::from_le_bytes(*c)).collect())
 }
 
 /// Writes `doc` into the tables (insert or replace, per field with content) with bound parameters.
@@ -418,12 +431,15 @@ fn write_document(tx: &Transaction, doc: &UnifiedDocument) -> rusqlite::Result<(
     ])?;
 
     if let Ok(full_doc_json) = serde_json::to_string(doc) {
-        tx.prepare_cached("INSERT OR REPLACE INTO documents_store (photo_id, doc_json) VALUES (?1, ?2)")?
-            .execute(params![id, full_doc_json])?;
+        tx.prepare_cached(
+            "INSERT OR REPLACE INTO documents_store (photo_id, doc_json) VALUES (?1, ?2)",
+        )?
+        .execute(params![id, full_doc_json])?;
     }
 
     if let Some(meta) = &doc.metadata {
-        let raw_tags_json = serde_json::to_string(&meta.raw_tags).unwrap_or_else(|_| "{}".to_string());
+        let raw_tags_json =
+            serde_json::to_string(&meta.raw_tags).unwrap_or_else(|_| "{}".to_string());
         tx.prepare_cached(
             "INSERT OR REPLACE INTO metadata (photo_id, camera_make, camera_model, lens_model, iso, focal_length, f_number, exposure_time, raw_tags) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         )?
@@ -490,7 +506,8 @@ fn write_document(tx: &Transaction, doc: &UnifiedDocument) -> rusqlite::Result<(
     }
 
     if let Some(p) = privacy {
-        let rules_json = serde_json::to_string(&p.applied_rules).unwrap_or_else(|_| "[]".to_string());
+        let rules_json =
+            serde_json::to_string(&p.applied_rules).unwrap_or_else(|_| "[]".to_string());
         tx.prepare_cached(
             "INSERT OR REPLACE INTO privacy_redactions (photo_id, is_redacted, faces_redacted_count, license_plates_redacted_count, original_gps_fuzzed, redacted_image_path, applied_rules) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         )?
@@ -511,33 +528,92 @@ fn write_document(tx: &Transaction, doc: &UnifiedDocument) -> rusqlite::Result<(
             "INSERT INTO thumbnails (photo_id, size_label, width, height, file_path, cache_key) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         )?;
         for thumb in &doc.thumbnails {
-            insert.execute(params![id, thumb.size_label, thumb.width, thumb.height, thumb.path, thumb.cache_key])?;
+            insert.execute(params![
+                id,
+                thumb.size_label,
+                thumb.width,
+                thumb.height,
+                thumb.path,
+                thumb.cache_key
+            ])?;
         }
     }
 
     if let Some(ai) = &doc.ai {
         tx.execute("DELETE FROM ai_tags WHERE photo_id = ?1", [id])?;
-        let mut insert = tx.prepare_cached("INSERT INTO ai_tags (photo_id, label, confidence, model) VALUES (?1, ?2, ?3, ?4)")?;
+        let mut insert = tx.prepare_cached(
+            "INSERT INTO ai_tags (photo_id, label, confidence, model) VALUES (?1, ?2, ?3, ?4)",
+        )?;
         for tag in &ai.tags {
             insert.execute(params![id, tag.label, real(tag.confidence), tag.model])?;
         }
     }
 
     // Full-Text Search (FTS5) Synchronization
-    let camera_make = doc.metadata.as_ref().and_then(|m| m.camera_make.as_deref()).unwrap_or("");
-    let camera_model = doc.metadata.as_ref().and_then(|m| m.camera_model.as_deref()).unwrap_or("");
-    let country = doc.location.as_ref().and_then(|l| l.country.as_deref()).unwrap_or("");
-    let local_country = doc.location.as_ref().and_then(|l| l.local_country.as_deref()).unwrap_or("");
-    let city = doc.location.as_ref().and_then(|l| l.city.as_deref()).unwrap_or("");
-    let local_city = doc.location.as_ref().and_then(|l| l.local_city.as_deref()).unwrap_or("");
-    let ai_tags_str = doc.ai.as_ref().map(|a| {
-        a.tags.iter().map(|t| t.label.as_str()).collect::<Vec<_>>().join(" ")
-    }).unwrap_or_default();
-    let raw_tags_str = doc.metadata.as_ref().map(|m| {
-        m.raw_tags.values().map(|v| v.as_str()).collect::<Vec<_>>().join(" ")
-    }).unwrap_or_default();
-    let description = doc.ai.as_ref().map(|a| a.description.as_str()).filter(|s| !s.is_empty()).or_else(|| doc.custom.get("description").and_then(|v| v.as_str())).unwrap_or("");
-    let ocr_text_str = doc.ocr.as_ref().map(|o| o.combined_text.as_str()).unwrap_or("");
+    let camera_make = doc
+        .metadata
+        .as_ref()
+        .and_then(|m| m.camera_make.as_deref())
+        .unwrap_or("");
+    let camera_model = doc
+        .metadata
+        .as_ref()
+        .and_then(|m| m.camera_model.as_deref())
+        .unwrap_or("");
+    let country = doc
+        .location
+        .as_ref()
+        .and_then(|l| l.country.as_deref())
+        .unwrap_or("");
+    let local_country = doc
+        .location
+        .as_ref()
+        .and_then(|l| l.local_country.as_deref())
+        .unwrap_or("");
+    let city = doc
+        .location
+        .as_ref()
+        .and_then(|l| l.city.as_deref())
+        .unwrap_or("");
+    let local_city = doc
+        .location
+        .as_ref()
+        .and_then(|l| l.local_city.as_deref())
+        .unwrap_or("");
+    let ai_tags_str = doc
+        .ai
+        .as_ref()
+        .map(|a| {
+            a.tags
+                .iter()
+                .map(|t| t.label.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .unwrap_or_default();
+    let raw_tags_str = doc
+        .metadata
+        .as_ref()
+        .map(|m| {
+            m.raw_tags
+                .values()
+                .map(|v| v.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .unwrap_or_default();
+    let description = doc
+        .ai
+        .as_ref()
+        .map(|a| a.description.as_str())
+        .filter(|s| !s.is_empty())
+        .or_else(|| doc.custom.get("description").and_then(|v| v.as_str()))
+        .unwrap_or("");
+    let ocr_text_str = doc
+        .ocr
+        .as_ref()
+        .map(|o| o.combined_text.as_str())
+        .unwrap_or("");
 
     tx.execute("DELETE FROM photos_fts WHERE photo_id = ?1", [id])?;
     tx.prepare_cached(
@@ -561,7 +637,11 @@ fn write_document(tx: &Transaction, doc: &UnifiedDocument) -> rusqlite::Result<(
     // Dense vector embedding as SQLite BLOB if present
     if let Some(ai) = &doc.ai {
         if let Some(emb) = &ai.embedding {
-            let model = ai.tags.first().map(|t| t.model.as_str()).unwrap_or("unknown");
+            let model = ai
+                .tags
+                .first()
+                .map(|t| t.model.as_str())
+                .unwrap_or("unknown");
             tx.prepare_cached("INSERT OR REPLACE INTO photo_embeddings (photo_id, embedding, model) VALUES (?1, ?2, ?3)")?
                 .execute(params![id, embedding_blob(emb), model])?;
         }
@@ -636,29 +716,32 @@ fn write_document(tx: &Transaction, doc: &UnifiedDocument) -> rusqlite::Result<(
 impl Storage {
     pub fn get_document(&self, id: &str) -> Option<UnifiedDocument> {
         // Reload from disk if not yet in memory
-        let has_in_memory = { self.photos.lock().unwrap().contains_key(id) };
+        let has_in_memory = { lock_unpoisoned(&self.photos).contains_key(id) };
         if !has_in_memory {
             self.load_existing_from_disk();
         }
 
-        let photos = self.photos.lock().unwrap();
+        let photos = lock_unpoisoned(&self.photos);
         let file = photos.get(id)?.clone();
         drop(photos);
 
-        let metadata = self.metadata.lock().unwrap().get(id).cloned();
-        let location = self.locations.lock().unwrap().get(id).cloned();
-        let thumbnails = self.thumbnails.lock().unwrap().get(id).cloned().unwrap_or_default();
-        let ai = self.ai_tags.lock().unwrap().get(id).cloned();
-        let duplicate = self.duplicates.lock().unwrap().get(id).cloned();
-        let timeline = self.timelines.lock().unwrap().get(id).cloned();
-        let weather = self.weather.lock().unwrap().get(id).cloned();
-        let ocr = self.ocr.lock().unwrap().get(id).cloned();
-        let faces = self.faces.lock().unwrap().get(id).cloned();
-        let privacy = self.privacy.lock().unwrap().get(id).cloned();
+        let metadata = lock_unpoisoned(&self.metadata).get(id).cloned();
+        let location = lock_unpoisoned(&self.locations).get(id).cloned();
+        let thumbnails = lock_unpoisoned(&self.thumbnails)
+            .get(id)
+            .cloned()
+            .unwrap_or_default();
+        let ai = lock_unpoisoned(&self.ai_tags).get(id).cloned();
+        let duplicate = lock_unpoisoned(&self.duplicates).get(id).cloned();
+        let timeline = lock_unpoisoned(&self.timelines).get(id).cloned();
+        let weather = lock_unpoisoned(&self.weather).get(id).cloned();
+        let ocr = lock_unpoisoned(&self.ocr).get(id).cloned();
+        let faces = lock_unpoisoned(&self.faces).get(id).cloned();
+        let privacy = lock_unpoisoned(&self.privacy).get(id).cloned();
 
         let country = if let Some(loc) = &location {
             if let Some(code) = &loc.country_code {
-                self.countries.lock().unwrap().get(code).cloned()
+                lock_unpoisoned(&self.countries).get(code).cloned()
             } else {
                 None
             }
@@ -691,7 +774,7 @@ impl Storage {
         self.load_existing_from_disk();
 
         let ids: Vec<String> = {
-            let photos = self.photos.lock().unwrap();
+            let photos = lock_unpoisoned(&self.photos);
             let mut list: Vec<String> = photos.keys().cloned().collect();
             list.sort();
             list
@@ -723,8 +806,11 @@ impl Storage {
 
         // Check in-memory photos cache first
         {
-            let photos = self.photos.lock().unwrap();
-            if let Some((id, _)) = photos.iter().find(|(_, file)| file.sha256.as_deref() == Some(sha256_hash)) {
+            let photos = lock_unpoisoned(&self.photos);
+            if let Some((id, _)) = photos
+                .iter()
+                .find(|(_, file)| file.sha256.as_deref() == Some(sha256_hash))
+            {
                 return Some(id.clone());
             }
         }
@@ -734,7 +820,11 @@ impl Storage {
         }
         let lookup = || -> rusqlite::Result<Option<String>> {
             self.open(Access::Read)?
-                .query_row("SELECT id FROM photos WHERE sha256 = ?1 LIMIT 1", [sha256_hash], |row| row.get(0))
+                .query_row(
+                    "SELECT id FROM photos WHERE sha256 = ?1 LIMIT 1",
+                    [sha256_hash],
+                    |row| row.get(0),
+                )
                 .optional()
         };
         lookup().unwrap_or_else(|e| {
@@ -752,7 +842,11 @@ impl Storage {
                 "SELECT photo_id, filename, bm25(photos_fts) AS rank FROM photos_fts WHERE photos_fts MATCH ?1 ORDER BY rank LIMIT 50",
             )?;
             let rows = stmt.query_map([query], |row| {
-                Ok(SearchResult { photo_id: row.get(0)?, filename: row.get(1)?, rank: row.get(2)? })
+                Ok(SearchResult {
+                    photo_id: row.get(0)?,
+                    filename: row.get(1)?,
+                    rank: row.get(2)?,
+                })
             })?;
             rows.collect()
         };
@@ -767,7 +861,11 @@ impl Storage {
         }
         let lookup = || -> rusqlite::Result<Option<Vec<u8>>> {
             self.open(Access::Read)?
-                .query_row("SELECT embedding FROM photo_embeddings WHERE photo_id = ?1", [photo_id], |row| row.get(0))
+                .query_row(
+                    "SELECT embedding FROM photo_embeddings WHERE photo_id = ?1",
+                    [photo_id],
+                    |row| row.get(0),
+                )
                 .optional()
         };
         match lookup() {
@@ -780,14 +878,19 @@ impl Storage {
     }
 
     /// Finds top-K similar photos using Cosine Similarity over stored embeddings.
-    pub fn find_similar(&self, target_id: &str, limit: usize) -> anyhow::Result<Vec<SimilarityResult>> {
+    pub fn find_similar(
+        &self,
+        target_id: &str,
+        limit: usize,
+    ) -> anyhow::Result<Vec<SimilarityResult>> {
         let target_emb = self
             .get_embedding(target_id)
             .ok_or_else(|| anyhow::anyhow!("Embedding not found for photo_id: {}", target_id))?;
 
         let load = || -> rusqlite::Result<Vec<(String, Vec<u8>)>> {
             let conn = self.open(Access::Read)?;
-            let mut stmt = conn.prepare("SELECT photo_id, embedding FROM photo_embeddings WHERE photo_id != ?1")?;
+            let mut stmt = conn
+                .prepare("SELECT photo_id, embedding FROM photo_embeddings WHERE photo_id != ?1")?;
             let rows = stmt.query_map([target_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
             rows.collect()
         };
@@ -796,11 +899,18 @@ impl Storage {
         let mut candidates: Vec<SimilarityResult> = rows
             .into_iter()
             .filter_map(|(photo_id, blob)| {
-                embedding_from_blob(&blob).map(|emb| SimilarityResult { photo_id, score: cosine_similarity(&target_emb, &emb) })
+                embedding_from_blob(&blob).map(|emb| SimilarityResult {
+                    photo_id,
+                    score: cosine_similarity(&target_emb, &emb),
+                })
             })
             .collect();
 
-        candidates.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+        candidates.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         candidates.truncate(limit);
 
         Ok(candidates)

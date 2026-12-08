@@ -184,7 +184,10 @@ async fn get_photo_thumbnail(
     Path((id, size)): Path<(String, String)>,
     request_headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
-    let doc = state.storage.get_document(&id).ok_or(StatusCode::NOT_FOUND)?;
+    let doc = state
+        .storage
+        .get_document(&id)
+        .ok_or(StatusCode::NOT_FOUND)?;
 
     let thumb = doc
         .thumbnails
@@ -230,7 +233,11 @@ async fn get_map_markers(State(state): State<ServerState>) -> Json<GeoJsonFeatur
             if let (Some(lat), Some(lng)) = (loc.latitude, loc.longitude) {
                 let country_name = loc.country.clone().unwrap_or_default();
                 let city_name = loc.city.clone().unwrap_or_default();
-                let flag = doc.country.as_ref().map(|c| c.flag_emoji.clone()).unwrap_or_default();
+                let flag = doc
+                    .country
+                    .as_ref()
+                    .map(|c| c.flag_emoji.clone())
+                    .unwrap_or_default();
                 let weather_str = doc
                     .weather
                     .as_ref()
@@ -313,7 +320,11 @@ async fn static_handler(uri: axum::http::Uri) -> impl IntoResponse {
         }
         None => {
             if let Some(index) = WebAssets::get("index.html") {
-                ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], index.data).into_response()
+                (
+                    [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+                    index.data,
+                )
+                    .into_response()
             } else {
                 (StatusCode::NOT_FOUND, "404 Not Found").into_response()
             }

@@ -61,7 +61,10 @@ pub fn run<P: Plugin>(
     settings: Vec<(String, String)>,
 ) -> Result<w::Document, w::PluginError> {
     let doc = document_from_wit(doc).map_err(w::PluginError::from)?;
-    let ctx = PluginContext::with_settings(Arc::new(ComponentCapabilities), settings.into_iter().collect());
+    let ctx = PluginContext::with_settings(
+        Arc::new(ComponentCapabilities),
+        settings.into_iter().collect(),
+    );
     plugin
         .process(doc, &ctx)
         .map(document_to_wit)
@@ -151,11 +154,21 @@ fn time_from_wit(s: &str) -> PluginResult<chrono::DateTime<chrono::Utc>> {
 }
 
 fn bbox_to_wit(b: m::BoundingBox) -> w::BoundingBox {
-    w::BoundingBox { x: b.x, y: b.y, width: b.width, height: b.height }
+    w::BoundingBox {
+        x: b.x,
+        y: b.y,
+        width: b.width,
+        height: b.height,
+    }
 }
 
 fn bbox_from_wit(b: w::BoundingBox) -> m::BoundingBox {
-    m::BoundingBox { x: b.x, y: b.y, width: b.width, height: b.height }
+    m::BoundingBox {
+        x: b.x,
+        y: b.y,
+        width: b.width,
+        height: b.height,
+    }
 }
 
 /// Converts a models document to the WIT record.
@@ -222,7 +235,11 @@ pub fn document_to_wit(d: m::UnifiedDocument) -> w::Document {
             tags: x
                 .tags
                 .into_iter()
-                .map(|t| w::AiTag { label: t.label, confidence: t.confidence, model: t.model })
+                .map(|t| w::AiTag {
+                    label: t.label,
+                    confidence: t.confidence,
+                    model: t.model,
+                })
                 .collect(),
             description: x.description,
             embedding: x.embedding,
@@ -252,7 +269,11 @@ pub fn document_to_wit(d: m::UnifiedDocument) -> w::Document {
             regions: x
                 .regions
                 .into_iter()
-                .map(|r| w::TextRegion { text: r.text, confidence: r.confidence, bbox: bbox_to_wit(r.bbox) })
+                .map(|r| w::TextRegion {
+                    text: r.text,
+                    confidence: r.confidence,
+                    bbox: bbox_to_wit(r.bbox),
+                })
                 .collect(),
             primary_language: x.primary_language,
         }),
@@ -365,7 +386,11 @@ pub fn document_from_wit(d: w::Document) -> PluginResult<m::UnifiedDocument> {
             tags: x
                 .tags
                 .into_iter()
-                .map(|t| m::AiTag { label: t.label, confidence: t.confidence, model: t.model })
+                .map(|t| m::AiTag {
+                    label: t.label,
+                    confidence: t.confidence,
+                    model: t.model,
+                })
                 .collect(),
             description: x.description,
             embedding: x.embedding,
@@ -390,7 +415,11 @@ pub fn document_from_wit(d: w::Document) -> PluginResult<m::UnifiedDocument> {
             regions: x
                 .regions
                 .into_iter()
-                .map(|r| m::TextRegion { text: r.text, confidence: r.confidence, bbox: bbox_from_wit(r.bbox) })
+                .map(|r| m::TextRegion {
+                    text: r.text,
+                    confidence: r.confidence,
+                    bbox: bbox_from_wit(r.bbox),
+                })
                 .collect(),
             primary_language: x.primary_language,
         }),

@@ -42,7 +42,10 @@ impl HostCapabilities for RecordingCaps {
 }
 
 fn map(pairs: &[(&str, &str)]) -> HashMap<String, String> {
-    pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -74,13 +77,18 @@ fn reader_types_fall_back_with_warning() {
     assert_eq!(r.choice("color", &[], colors, &[], Color::Red), Color::Red);
     assert_eq!(r.list_u32("sizes", 1..=100, &[3, 4]), vec![3, 4]);
     assert_eq!(r.path("dir", &[], "cache"), "cache");
-    assert_eq!(r.url("endpoint", &[], "https://a.example"), "https://a.example");
+    assert_eq!(
+        r.url("endpoint", &[], "https://a.example"),
+        "https://a.example"
+    );
     assert_eq!(r.string("name", &[], "fallback"), "fallback");
     r.finish();
 
     let w = caps.warnings();
     assert_eq!(w.len(), 8, "one warning per invalid value: {:?}", w);
-    assert!(w.iter().all(|m| m.starts_with("settings[test]: invalid value")));
+    assert!(w
+        .iter()
+        .all(|m| m.starts_with("settings[test]: invalid value")));
     assert!(w[3].contains("expected red|blue"));
 }
 
@@ -104,12 +112,18 @@ fn reader_types_parse_valid_values() {
     assert_eq!(r.choice("color", &[], colors, &[], Color::Red), Color::Blue);
     assert_eq!(r.list_u32("sizes", 1..=8192, &[1]), vec![128, 512, 1024]);
     assert_eq!(r.path("dir", &[], "cache"), "out/thumbs");
-    assert_eq!(r.url("endpoint", &[], "https://a.example"), "http://localhost:8080/api");
+    assert_eq!(
+        r.url("endpoint", &[], "https://a.example"),
+        "http://localhost:8080/api"
+    );
     r.finish();
 
     let w = caps.warnings();
     assert_eq!(w.len(), 1, "{:?}", w);
-    assert_eq!(w[0], "settings[test]: value '500' for 'count' out of range 1..=128, using '128'");
+    assert_eq!(
+        w[0],
+        "settings[test]: value '500' for 'count' out of range 1..=128, using '128'"
+    );
 }
 
 // plugin-settings AC-1: the canonical key wins over an alias and the ignored alias is reported
@@ -167,7 +181,10 @@ impl PluginSettings for DemoSettings {
 #[test]
 fn unknown_key_warns_once() {
     let caps = Arc::new(RecordingCaps::default());
-    let ctx = PluginContext::with_settings(caps.clone(), map(&[("enabled", "false"), ("colour", "red")]));
+    let ctx = PluginContext::with_settings(
+        caps.clone(),
+        map(&[("enabled", "false"), ("colour", "red")]),
+    );
     let cache = SettingsCache::new(DemoSettings { enabled: true });
 
     for _ in 0..3 {

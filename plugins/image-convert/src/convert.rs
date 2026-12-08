@@ -3,7 +3,9 @@
 use crate::detect::SourceFormat;
 use image::codecs::jpeg::JpegEncoder;
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, RgbImage, RgbaImage};
+use image::{
+    DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, RgbImage, RgbaImage,
+};
 use std::io::Cursor;
 
 /// Decoded, oriented image without alpha, plus the source's ICC profile.
@@ -28,15 +30,18 @@ fn image_format(fmt: SourceFormat) -> Option<ImageFormat> {
 pub fn pixel_count(bytes: &[u8], fmt: SourceFormat) -> Result<u64, String> {
     let (w, h) = match fmt {
         SourceFormat::Heic => {
-            let info = heic_rs::probe(bytes).map_err(|e| format!("cannot read HEIC header: {}", e))?;
+            let info =
+                heic_rs::probe(bytes).map_err(|e| format!("cannot read HEIC header: {}", e))?;
             (info.width, info.height)
         }
         SourceFormat::Avif => {
-            let info = oxideav_avif::info(bytes).map_err(|e| format!("cannot read AVIF header: {}", e))?;
+            let info =
+                oxideav_avif::info(bytes).map_err(|e| format!("cannot read AVIF header: {}", e))?;
             (info.width, info.height)
         }
         _ => {
-            let format = image_format(fmt).expect("raster format");
+            let format =
+                image_format(fmt).ok_or_else(|| format!("no raster decoder for {:?}", fmt))?;
             ImageReader::with_format(Cursor::new(bytes), format)
                 .into_dimensions()
                 .map_err(|e| format!("cannot read {} header: {}", fmt.as_str(), e))?
@@ -64,8 +69,12 @@ fn to_rgb(img: DynamicImage) -> RgbImage {
 }
 
 fn rgba_from_raw(width: u32, height: u32, data: Vec<u8>, what: &str) -> Result<RgbaImage, String> {
-    RgbaImage::from_raw(width, height, data)
-        .ok_or_else(|| format!("{} decoder returned a buffer that does not match {}×{}", what, width, height))
+    RgbaImage::from_raw(width, height, data).ok_or_else(|| {
+        format!(
+            "{} decoder returned a buffer that does not match {}×{}",
+            what, width, height
+        )
+    })
 }
 
 /// Decodes `bytes` and applies the orientation: EXIF Orientation for JPEG, PNG, TIFF, BMP and
@@ -80,13 +89,18 @@ pub fn decode_oriented(bytes: &[u8], fmt: SourceFormat) -> Result<Decoded, Strin
                 threads: Some(1),
                 ..Default::default()
             };
-            let img = heic_rs::decode(bytes, &options).map_err(|e| format!("cannot decode HEIC image: {}", e))?;
+            let img = heic_rs::decode(bytes, &options)
+                .map_err(|e| format!("cannot decode HEIC image: {}", e))?;
             let icc = heic_icc(bytes);
             let rgba = rgba_from_raw(img.width, img.height, img.data, "HEIC")?;
-            Ok(Decoded { rgb: flatten_on_white(&rgba), icc })
+            Ok(Decoded {
+                rgb: flatten_on_white(&rgba),
+                icc,
+            })
         }
         SourceFormat::Avif => {
-            let img = oxideav_avif::decode(bytes).map_err(|e| format!("cannot decode AVIF image: {}", e))?;
+            let img = oxideav_avif::decode(bytes)
+                .map_err(|e| format!("cannot decode AVIF image: {}", e))?;
             let data = match img.try_to_rgba8() {
                 Ok(data) => data,
                 // Matrix without an exact kernel: the crate's documented BT.601 fallback.
@@ -94,10 +108,14 @@ pub fn decode_oriented(bytes: &[u8], fmt: SourceFormat) -> Result<Decoded, Strin
                 Err(e) => return Err(format!("cannot convert AVIF image to RGB: {}", e)),
             };
             let rgba = rgba_from_raw(img.width, img.height, data, "AVIF")?;
-            Ok(Decoded { rgb: flatten_on_white(&rgba), icc: img.metadata.icc.clone() })
+            Ok(Decoded {
+                rgb: flatten_on_white(&rgba),
+                icc: img.metadata.icc.clone(),
+            })
         }
         _ => {
-            let format = image_format(fmt).expect("raster format");
+            let format =
+                image_format(fmt).ok_or_else(|| format!("no raster decoder for {:?}", fmt))?;
             let mut decoder = ImageReader::with_format(Cursor::new(bytes), format)
                 .into_decoder()
                 .map_err(|e| format!("cannot decode {} image: {}", fmt.as_str(), e))?;
@@ -106,7 +124,10 @@ pub fn decode_oriented(bytes: &[u8], fmt: SourceFormat) -> Result<Decoded, Strin
             let mut img = DynamicImage::from_decoder(decoder)
                 .map_err(|e| format!("cannot decode {} image: {}", fmt.as_str(), e))?;
             img.apply_orientation(orientation);
-            Ok(Decoded { rgb: to_rgb(img), icc })
+            Ok(Decoded {
+                rgb: to_rgb(img),
+                icc,
+            })
         }
     }
 }
@@ -130,7 +151,12 @@ pub fn encode_jpeg(decoded: &Decoded, quality: u8) -> Result<Vec<u8>, String> {
     }
     let rgb = &decoded.rgb;
     encoder
-        .write_image(rgb.as_raw(), rgb.width(), rgb.height(), image::ExtendedColorType::Rgb8)
+        .write_image(
+            rgb.as_raw(),
+            rgb.width(),
+            rgb.height(),
+            image::ExtendedColorType::Rgb8,
+        )
         .map_err(|e| format!("cannot encode JPEG: {}", e))?;
     Ok(out)
 }

@@ -1,7 +1,7 @@
+use crate::kv::KvScope;
 use flagme_sdk::{HostCapabilities, PluginError, PluginResult};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use crate::kv::KvScope;
 use std::time::Duration;
 
 /// Total time limit of an outbound `http_get` request, including redirects (ADR 0007).
@@ -37,7 +37,9 @@ fn http_cause(e: &ureq::Error) -> String {
         ureq::Error::StatusCode(s) => format!("HTTP status {}", s),
         ureq::Error::Timeout(_) => format!("timed out after {} s", HTTP_TIMEOUT_SECS),
         ureq::Error::TooManyRedirects => format!("more than {} redirects", HTTP_MAX_REDIRECTS),
-        ureq::Error::BodyExceedsLimit(_) => format!("response larger than {} bytes", HTTP_MAX_RESPONSE_BYTES),
+        ureq::Error::BodyExceedsLimit(_) => {
+            format!("response larger than {} bytes", HTTP_MAX_RESPONSE_BYTES)
+        }
         ureq::Error::Tls(_) | ureq::Error::Rustls(_) => format!("TLS: {}", e),
         other => other.to_string(),
     }
@@ -54,11 +56,7 @@ pub struct CapabilityManager {
 }
 
 impl CapabilityManager {
-    pub fn new(
-        plugin_name: impl Into<String>,
-        granted: Vec<String>,
-        kv: Option<KvScope>,
-    ) -> Self {
+    pub fn new(plugin_name: impl Into<String>, granted: Vec<String>, kv: Option<KvScope>) -> Self {
         let mut set = HashSet::new();
         for cap in granted {
             set.insert(cap.to_lowercase());
@@ -88,7 +86,9 @@ impl CapabilityManager {
 
     /// The persistent store, or `Err` if this manager has none.
     fn kv_scope(&self) -> PluginResult<&KvScope> {
-        self.kv.as_ref().ok_or_else(|| PluginError::Io("kv: no store configured".to_string()))
+        self.kv
+            .as_ref()
+            .ok_or_else(|| PluginError::Io("kv: no store configured".to_string()))
     }
 
     fn check_capability(&self, cap: &str) -> PluginResult<()> {
@@ -126,7 +126,10 @@ impl HostCapabilities for CapabilityManager {
         if let Some(parent) = p.parent() {
             if !parent.as_os_str().is_empty() {
                 std::fs::create_dir_all(parent).map_err(|e| {
-                    PluginError::Io(format!("fs_write create_dir_all failed for {}: {}", path, e))
+                    PluginError::Io(format!(
+                        "fs_write create_dir_all failed for {}: {}",
+                        path, e
+                    ))
                 })?;
             }
         }
@@ -149,7 +152,9 @@ impl HostCapabilities for CapabilityManager {
         self.check_capability("http")?;
 
         if !url.starts_with("http://") && !url.starts_with("https://") {
-            return Err(PluginError::ProcessingFailed("Invalid HTTP scheme".to_string()));
+            return Err(PluginError::ProcessingFailed(
+                "Invalid HTTP scheme".to_string(),
+            ));
         }
 
         tracing::info!(plugin = %self.plugin_name, url = %url, "Executing HTTP GET");
@@ -157,14 +162,19 @@ impl HostCapabilities for CapabilityManager {
         // In-process request (ADR 0007). Every failure is reported as an error; the host never
         // builds a response body itself (#52, ADR 0002).
         let fail = |cause: String| PluginError::Io(format!("http_get {}: {}", url, cause));
-        let mut response = self.http.get(url).call().map_err(|e| fail(http_cause(&e)))?;
+        let mut response = self
+            .http
+            .get(url)
+            .call()
+            .map_err(|e| fail(http_cause(&e)))?;
         let bytes = response
             .body_mut()
             .with_config()
             .limit(HTTP_MAX_RESPONSE_BYTES)
             .read_to_vec()
             .map_err(|e| fail(http_cause(&e)))?;
-        let body = String::from_utf8(bytes).map_err(|_| fail("response is not UTF-8".to_string()))?;
+        let body =
+            String::from_utf8(bytes).map_err(|_| fail("response is not UTF-8".to_string()))?;
         if body.trim().is_empty() {
             return Err(fail("empty response".to_string()));
         }

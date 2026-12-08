@@ -52,11 +52,17 @@ impl Labels {
         let u32_at = |o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) as usize;
         let version = u16_at(4);
         if version != LABELS_VERSION {
-            return Err(format!("labels.bin: unsupported version {} (expected {})", version, LABELS_VERSION));
+            return Err(format!(
+                "labels.bin: unsupported version {} (expected {})",
+                version, LABELS_VERSION
+            ));
         }
         let (count, dim) = (u32_at(8), u32_at(12));
         if dim != EMBEDDING_DIM {
-            return Err(format!("labels.bin: dimension {} (expected {})", dim, EMBEDDING_DIM));
+            return Err(format!(
+                "labels.bin: dimension {} (expected {})",
+                dim, EMBEDDING_DIM
+            ));
         }
         let mut labels_sha256 = [0u8; 32];
         labels_sha256.copy_from_slice(&b[16..48]);
@@ -76,15 +82,29 @@ impl Labels {
         let mut names = Vec::with_capacity(count);
         let mut pos = vec_end;
         for _ in 0..count {
-            let len = b.get(pos..pos + 2).map(|s| u16::from_le_bytes([s[0], s[1]]) as usize).ok_or("labels.bin: truncated names")?;
-            let name = b.get(pos + 2..pos + 2 + len).ok_or("labels.bin: truncated names")?;
-            names.push(std::str::from_utf8(name).map_err(|_| "labels.bin: label is not UTF-8")?.to_string());
+            let len = b
+                .get(pos..pos + 2)
+                .map(|s| u16::from_le_bytes([s[0], s[1]]) as usize)
+                .ok_or("labels.bin: truncated names")?;
+            let name = b
+                .get(pos + 2..pos + 2 + len)
+                .ok_or("labels.bin: truncated names")?;
+            names.push(
+                std::str::from_utf8(name)
+                    .map_err(|_| "labels.bin: label is not UTF-8")?
+                    .to_string(),
+            );
             pos += 2 + len;
         }
         if pos != b.len() {
             return Err("labels.bin: trailing bytes".to_string());
         }
-        Ok(Self { names, vectors, labels_sha256, text_model_sha256 })
+        Ok(Self {
+            names,
+            vectors,
+            labels_sha256,
+            text_model_sha256,
+        })
     }
 }
 
@@ -97,7 +117,10 @@ pub struct TagParams {
 
 impl Default for TagParams {
     fn default() -> Self {
-        Self { max_tags: 5, min_confidence: 0.10 }
+        Self {
+            max_tags: 5,
+            min_confidence: 0.10,
+        }
     }
 }
 
@@ -116,7 +139,10 @@ fn decode(image: &[u8]) -> Result<RgbImage, String> {
         return Err(format!("unsupported image format {:?}", format));
     }
     if format == ImageFormat::Jpeg && !jpeg_is_complete(image) {
-        return Err("cannot decode Jpeg image: truncated (no end-of-image marker after the scan data)".to_string());
+        return Err(
+            "cannot decode Jpeg image: truncated (no end-of-image marker after the scan data)"
+                .to_string(),
+        );
     }
     image::load_from_memory_with_format(image, format)
         .map(|i| i.to_rgb8())
@@ -136,13 +162,25 @@ impl ClipModel {
     pub fn from_model_bytes(bytes: Vec<u8>) -> Result<Self, String> {
         let hash = format!("{:x}", Sha256::digest(&bytes));
         if hash != MODEL_SHA256 {
-            return Err(format!("model file has SHA-256 {}, expected {}", hash, MODEL_SHA256));
+            return Err(format!(
+                "model file has SHA-256 {}, expected {}",
+                hash, MODEL_SHA256
+            ));
         }
         let model = Model::load(bytes).map_err(|e| format!("cannot load CLIP model: {}", e))?;
-        let input = model.node_id("pixel_values").map_err(|e| format!("CLIP model input: {}", e))?;
-        let output = model.node_id("image_embeds").map_err(|e| format!("CLIP model output: {}", e))?;
+        let input = model
+            .node_id("pixel_values")
+            .map_err(|e| format!("CLIP model input: {}", e))?;
+        let output = model
+            .node_id("image_embeds")
+            .map_err(|e| format!("CLIP model output: {}", e))?;
         let labels = Labels::parse(LABELS)?;
-        Ok(Self { model, input, output, labels })
+        Ok(Self {
+            model,
+            input,
+            output,
+            labels,
+        })
     }
 
     /// The L2-normalised image embedding.
@@ -162,13 +200,18 @@ impl ClipModel {
             for x in 0..IMAGE_SIZE {
                 let p = resized.get_pixel(x + ox, y + oy);
                 for c in 0..3 {
-                    input[[0, c, y as usize, x as usize]] = (p[c] as f32 / 255.0 - MEAN[c]) / STD[c];
+                    input[[0, c, y as usize, x as usize]] =
+                        (p[c] as f32 / 255.0 - MEAN[c]) / STD[c];
                 }
             }
         }
         let values = self
             .model
-            .run(vec![(self.input, Value::from(input).into())], &[self.output], None)
+            .run(
+                vec![(self.input, Value::from(input).into())],
+                &[self.output],
+                None,
+            )
             .map_err(|e| format!("CLIP inference failed: {}", e))?;
         let t: Tensor<f32> = values
             .into_iter()
@@ -178,7 +221,11 @@ impl ClipModel {
             .map_err(|e| format!("unexpected CLIP output: {:?}", e))?;
         let v = t.to_vec();
         if v.len() != EMBEDDING_DIM {
-            return Err(format!("CLIP embedding has dimension {}, expected {}", v.len(), EMBEDDING_DIM));
+            return Err(format!(
+                "CLIP embedding has dimension {}, expected {}",
+                v.len(),
+                EMBEDDING_DIM
+            ));
         }
         let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt();
         if !norm.is_finite() || norm == 0.0 {
@@ -214,9 +261,17 @@ impl ClipModel {
             .into_iter()
             .filter(|(_, p)| *p >= params.min_confidence)
             .take(params.max_tags)
-            .map(|(i, p)| AiTag { label: self.labels.names[i].clone(), confidence: p, model: MODEL_NAME.to_string() })
+            .map(|(i, p)| AiTag {
+                label: self.labels.names[i].clone(),
+                confidence: p,
+                model: MODEL_NAME.to_string(),
+            })
             .collect();
-        Ok(AiInfo { tags, description: String::new(), embedding: Some(embedding) })
+        Ok(AiInfo {
+            tags,
+            description: String::new(),
+            embedding: Some(embedding),
+        })
     }
 
     /// The labels the model can assign.

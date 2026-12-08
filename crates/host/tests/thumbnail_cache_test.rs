@@ -14,7 +14,9 @@ use wasm_geo_models::{FileInfo, ThumbnailEntry, UnifiedDocument};
 /// A server with one document `photo` whose `medium` thumbnail is the file returned.
 fn setup(tag: &str, bytes: &[u8]) -> (axum::Router, PathBuf, PathBuf) {
     let dir = common::temp_dir(tag);
-    let storage = Arc::new(Storage::new(dir.join("media.db").to_string_lossy().to_string()));
+    let storage = Arc::new(Storage::new(
+        dir.join("media.db").to_string_lossy().to_string(),
+    ));
     storage.init_schema().unwrap();
     let thumb = common::write_file(&dir, "fixed_512.avif", bytes);
     let mut doc = UnifiedDocument::new(
@@ -36,7 +38,11 @@ fn setup(tag: &str, bytes: &[u8]) -> (axum::Router, PathBuf, PathBuf) {
         cache_key: "path-based-key".into(),
     });
     storage.save_document(&doc).unwrap();
-    (build_router(ServerState { storage }), dir, PathBuf::from(thumb))
+    (
+        build_router(ServerState { storage }),
+        dir,
+        PathBuf::from(thumb),
+    )
 }
 
 async fn get(app: &axum::Router, if_none_match: Option<&str>) -> Response {
@@ -44,7 +50,10 @@ async fn get(app: &axum::Router, if_none_match: Option<&str>) -> Response {
     if let Some(v) = if_none_match {
         req = req.header(header::IF_NONE_MATCH, v);
     }
-    app.clone().oneshot(req.body(axum::body::Body::empty()).unwrap()).await.unwrap()
+    app.clone()
+        .oneshot(req.body(axum::body::Body::empty()).unwrap())
+        .await
+        .unwrap()
 }
 
 fn etag(res: &Response) -> String {
@@ -52,7 +61,10 @@ fn etag(res: &Response) -> String {
 }
 
 async fn body(res: Response) -> Vec<u8> {
-    axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap().to_vec()
+    axum::body::to_bytes(res.into_body(), usize::MAX)
+        .await
+        .unwrap()
+        .to_vec()
 }
 
 fn expected_etag(bytes: &[u8]) -> String {
@@ -62,7 +74,11 @@ fn expected_etag(bytes: &[u8]) -> String {
 }
 
 fn block_on<F: std::future::Future>(f: F) -> F::Output {
-    tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(f)
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(f)
 }
 
 // thumbnail-cache-revalidation AC-1: when the bytes of a thumbnail file change (same document, size and path), the ETag changes
@@ -91,7 +107,9 @@ fn test_ac2_etag_stable_and_from_sha256() {
         assert_eq!(first, second);
         assert_eq!(first, expected_etag(bytes));
         assert_eq!(first.len(), 34);
-        assert!(first[1..33].chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+        assert!(first[1..33]
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
         assert_ne!(first, "\"path-based-key\"");
         let _ = std::fs::remove_dir_all(&dir);
     });
@@ -112,7 +130,12 @@ fn test_ac3_not_modified_on_matching_if_none_match() {
             let res = get(&app, Some(&value)).await;
             assert_eq!(res.status(), StatusCode::NOT_MODIFIED, "{}", value);
             assert_eq!(res.headers()[header::ETAG], current.as_str(), "{}", value);
-            assert_eq!(res.headers()[header::CACHE_CONTROL], "private, no-cache", "{}", value);
+            assert_eq!(
+                res.headers()[header::CACHE_CONTROL],
+                "private, no-cache",
+                "{}",
+                value
+            );
             assert!(body(res).await.is_empty(), "{}", value);
         }
         let _ = std::fs::remove_dir_all(&dir);
@@ -151,7 +174,8 @@ fn test_ac5_cache_control_no_cache() {
             assert_eq!(cc, "private, no-cache");
             assert!(!cc.contains("max-age"));
         }
-        let src = std::fs::read_to_string(common::repo_root().join("crates/host/src/server.rs")).unwrap();
+        let src =
+            std::fs::read_to_string(common::repo_root().join("crates/host/src/server.rs")).unwrap();
         assert!(!src.contains("max-age"));
         let _ = std::fs::remove_dir_all(&dir);
     });
@@ -180,16 +204,34 @@ fn test_ac7_documentation() {
     let read = |p: &str| std::fs::read_to_string(root.join(p)).unwrap();
     let readme = read("README.md");
     let section = &readme[readme.find("### 7. Embedded Web Dashboard").unwrap()..];
-    let endpoint = section.lines().find(|l| l.contains("/api/photos/:id/thumbnail/:size")).unwrap();
-    for needle in ["private, no-cache", "304", "SHA-256", "0013-thumbnail-cache-revalidation.md"] {
-        assert!(endpoint.contains(needle), "README endpoint line lacks {}", needle);
+    let endpoint = section
+        .lines()
+        .find(|l| l.contains("/api/photos/:id/thumbnail/:size"))
+        .unwrap();
+    for needle in [
+        "private, no-cache",
+        "304",
+        "SHA-256",
+        "0013-thumbnail-cache-revalidation.md",
+    ] {
+        assert!(
+            endpoint.contains(needle),
+            "README endpoint line lacks {}",
+            needle
+        );
     }
     assert!(!endpoint.contains("max-age"));
     let changelog = read("CHANGELOG.md");
-    let unreleased = &changelog[changelog.find("## [Unreleased]").unwrap()..changelog.find("## [0.6.0]").unwrap()];
-    assert!(unreleased.contains("#87") && unreleased.contains("no-cache") && unreleased.contains("304"));
+    let unreleased = &changelog
+        [changelog.find("## [Unreleased]").unwrap()..changelog.find("## [0.6.0]").unwrap()];
+    assert!(
+        unreleased.contains("#87") && unreleased.contains("no-cache") && unreleased.contains("304")
+    );
     let security = read("docs/security_de.md");
-    let row = security.lines().find(|l| l.starts_with("| Browser-Cache")).unwrap();
+    let row = security
+        .lines()
+        .find(|l| l.starts_with("| Browser-Cache"))
+        .unwrap();
     assert!(row.contains("adr/0013-thumbnail-cache-revalidation.md") && row.contains("no-cache"));
     assert!(!security.contains("24 h gecacht"));
 }

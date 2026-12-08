@@ -14,9 +14,18 @@ fn test_ac1_schema_creates_fts5_table() {
     storage.init_schema().expect("Schema init failed");
 
     // Verify virtual table exists in sqlite_master
-    let stdout = common::sql(&db_path, "SELECT name, sql FROM sqlite_master WHERE type='table' AND name='photos_fts';");
-    assert!(stdout.contains("photos_fts"), "photos_fts table should exist");
-    assert!(stdout.contains("fts5"), "photos_fts should be an FTS5 virtual table");
+    let stdout = common::sql(
+        &db_path,
+        "SELECT name, sql FROM sqlite_master WHERE type='table' AND name='photos_fts';",
+    );
+    assert!(
+        stdout.contains("photos_fts"),
+        "photos_fts table should exist"
+    );
+    assert!(
+        stdout.contains("fts5"),
+        "photos_fts should be an FTS5 virtual table"
+    );
 
     let _ = std::fs::remove_file(&db_path);
 }
@@ -42,15 +51,19 @@ fn test_ac2_storage_synchronizes_fts5() {
         },
     );
 
-    let mut meta = MetadataInfo::default();
-    meta.camera_make = Some("Sony".to_string());
-    meta.camera_model = Some("ILCE-7M4".to_string());
+    let meta = MetadataInfo {
+        camera_make: Some("Sony".to_string()),
+        camera_model: Some("ILCE-7M4".to_string()),
+        ..Default::default()
+    };
     doc.metadata = Some(meta);
 
-    let mut loc = LocationInfo::default();
-    loc.city = Some("Berlin".to_string());
-    loc.country = Some("Germany".to_string());
-    loc.local_city = Some("Berlin".to_string());
+    let loc = LocationInfo {
+        city: Some("Berlin".to_string()),
+        country: Some("Germany".to_string()),
+        local_city: Some("Berlin".to_string()),
+        ..Default::default()
+    };
     doc.location = Some(loc);
 
     let mut ai = AiInfo::default();
@@ -115,7 +128,10 @@ fn test_ac3_cli_search_subcommand() {
     let results = storage.search("tokyo_tower").expect("Search tokyo failed");
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].photo_id, "photo-cli-1");
-    assert!(results[0].rank < 0.0, "BM25 score in SQLite is negative where lower is better");
+    assert!(
+        results[0].rank < 0.0,
+        "BM25 score in SQLite is negative where lower is better"
+    );
 
     let _ = std::fs::remove_file(&db_path);
 }

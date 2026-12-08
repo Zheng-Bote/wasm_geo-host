@@ -27,7 +27,15 @@ fn setup(tag: &str) -> (PathBuf, PathBuf) {
 
 fn watch_once(dir: &Path, photos: &Path, workers: &str) -> Output {
     Command::new(env!("CARGO_BIN_EXE_flagme-host"))
-        .args(["watch", photos.to_str().unwrap(), "--config", "config.yaml", "--once", "--workers", workers])
+        .args([
+            "watch",
+            photos.to_str().unwrap(),
+            "--config",
+            "config.yaml",
+            "--once",
+            "--workers",
+            workers,
+        ])
         .current_dir(dir)
         .env_remove("RUST_LOG")
         .output()
@@ -49,7 +57,13 @@ fn doc(id: &str) -> UnifiedDocument {
             sha256: Some(format!("sha-{}", id)),
         },
     );
-    d.thumbnails = vec![ThumbnailEntry { size_label: "small".into(), width: 1, height: 1, path: "t.jpg".into(), cache_key: "k".into() }];
+    d.thumbnails = vec![ThumbnailEntry {
+        size_label: "small".into(),
+        width: 1,
+        height: 1,
+        path: "t.jpg".into(),
+        cache_key: "k".into(),
+    }];
     d
 }
 
@@ -59,15 +73,45 @@ fn test_ac1_no_documents_lost_with_four_workers() {
     for round in 0..5 {
         let (dir, photos) = setup(&format!("csave_ac1_{}", round));
         for i in 0..20u32 {
-            std::fs::write(photos.join(format!("p{:02}.jpg", i)), common::plain_jpeg(16 + i, 12 + i)).unwrap();
+            std::fs::write(
+                photos.join(format!("p{:02}.jpg", i)),
+                common::plain_jpeg(16 + i, 12 + i),
+            )
+            .unwrap();
         }
         let out = watch_once(&dir, &photos, "4");
         let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(out.status.success(), "round {}: {}\n{}", round, stdout, String::from_utf8_lossy(&out.stderr));
-        assert!(stdout.contains("20 files: 20 processed"), "round {}: {}", round, stdout);
-        assert_eq!(sql(&dir, "SELECT count(*) FROM photos;"), "20", "round {}", round);
-        assert_eq!(sql(&dir, "SELECT count(*) FROM documents_store;"), "20", "round {}", round);
-        assert_eq!(sql(&dir, "SELECT count(*) FROM timelines;"), "20", "round {}", round);
+        assert!(
+            out.status.success(),
+            "round {}: {}\n{}",
+            round,
+            stdout,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            stdout.contains("20 files: 20 processed"),
+            "round {}: {}",
+            round,
+            stdout
+        );
+        assert_eq!(
+            sql(&dir, "SELECT count(*) FROM photos;"),
+            "20",
+            "round {}",
+            round
+        );
+        assert_eq!(
+            sql(&dir, "SELECT count(*) FROM documents_store;"),
+            "20",
+            "round {}",
+            round
+        );
+        assert_eq!(
+            sql(&dir, "SELECT count(*) FROM timelines;"),
+            "20",
+            "round {}",
+            round
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -81,17 +125,38 @@ fn test_ac2_failed_save_stores_nothing() {
     // thumbnails are written after photos and documents_store: those rows must be rolled back.
     common::sql_exec(&dir.join("media.db"), "CREATE TRIGGER fail_thumbs BEFORE INSERT ON thumbnails BEGIN SELECT RAISE(ABORT, 'forced'); END;");
 
-    let err = storage.save_document(&doc("doc_fail")).unwrap_err().to_string();
+    let err = storage
+        .save_document(&doc("doc_fail"))
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("forced"), "{}", err);
-    for table in ["photos WHERE id", "documents_store WHERE photo_id", "photos_fts WHERE photo_id"] {
-        assert_eq!(sql(&dir, &format!("SELECT count(*) FROM {} = 'doc_fail';", table)), "0", "{}", table);
+    for table in [
+        "photos WHERE id",
+        "documents_store WHERE photo_id",
+        "photos_fts WHERE photo_id",
+    ] {
+        assert_eq!(
+            sql(
+                &dir,
+                &format!("SELECT count(*) FROM {} = 'doc_fail';", table)
+            ),
+            "0",
+            "{}",
+            table
+        );
     }
     assert!(storage.get_document("doc_fail").is_none());
     assert!(storage.document_ids().is_empty());
 
     common::sql_exec(&dir.join("media.db"), "DROP TRIGGER fail_thumbs;");
     storage.save_document(&doc("doc_ok")).unwrap();
-    assert_eq!(sql(&dir, "SELECT count(*) FROM thumbnails WHERE photo_id = 'doc_ok';"), "1");
+    assert_eq!(
+        sql(
+            &dir,
+            "SELECT count(*) FROM thumbnails WHERE photo_id = 'doc_ok';"
+        ),
+        "1"
+    );
     assert!(storage.get_document("doc_ok").is_some());
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -108,7 +173,13 @@ fn test_ac3_watch_reports_failed_save() {
     let out = watch_once(&dir, &photos, "2");
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(out.status.code(), Some(1), "{}", stdout);
-    assert!(stdout.lines().any(|l| l.starts_with("[watcher] Failed 'a.jpg': ") && l.contains("forced by test")), "{}", stdout);
+    assert!(
+        stdout
+            .lines()
+            .any(|l| l.starts_with("[watcher] Failed 'a.jpg': ") && l.contains("forced by test")),
+        "{}",
+        stdout
+    );
     assert!(stdout.contains("1 files: 0 processed, 0 already ingested (skipped), 0 ignored (hidden/unsupported), 1 failed"), "{}", stdout);
     assert_eq!(sql(&dir, "SELECT count(*) FROM documents_store;"), "0");
     let _ = std::fs::remove_dir_all(&dir);
@@ -141,7 +212,11 @@ fn test_ac4_reads_wait_for_lock() {
     release.join().unwrap();
     assert_eq!(ids, vec!["doc_a".to_string()]);
     assert!(fresh.get_document("doc_a").unwrap().thumbnails.len() == 1);
-    assert!(waited >= Duration::from_millis(1000), "read did not wait for the lock: {:?}", waited);
+    assert!(
+        waited >= Duration::from_millis(1000),
+        "read did not wait for the lock: {:?}",
+        waited
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -150,14 +225,23 @@ fn test_ac4_reads_wait_for_lock() {
 fn test_ac5_documentation() {
     let root = common::repo_root();
     let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
-    let section6 = &readme[readme.find("### 6. Directory Watcher").unwrap()..readme.find("### 6b.").unwrap()];
+    let section6 =
+        &readme[readme.find("### 6. Directory Watcher").unwrap()..readme.find("### 6b.").unwrap()];
     let guide = std::fs::read_to_string(root.join("docs/deployment-guide.md")).unwrap();
-    for (name, text) in [("README section 6", section6), ("deployment guide", guide.as_str())] {
+    for (name, text) in [
+        ("README section 6", section6),
+        ("deployment guide", guide.as_str()),
+    ] {
         for needle in ["#91", "NOT IN (SELECT id FROM photos)", "reprocess --all"] {
             assert!(text.contains(needle), "{} lacks {}", name, needle);
         }
     }
     let changelog = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
-    let unreleased = &changelog[changelog.find("## [Unreleased]").unwrap()..changelog.find("## [0.6.0]").unwrap()];
-    assert!(unreleased.contains("#91") && unreleased.contains("reprocess --all"), "{}", unreleased);
+    let unreleased = &changelog
+        [changelog.find("## [Unreleased]").unwrap()..changelog.find("## [0.6.0]").unwrap()];
+    assert!(
+        unreleased.contains("#91") && unreleased.contains("reprocess --all"),
+        "{}",
+        unreleased
+    );
 }

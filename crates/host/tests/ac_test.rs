@@ -39,7 +39,11 @@ fn test_ac1_unified_document_serialization() {
 fn test_ac2_plugin_sdk_contract() {
     let plugin = MetadataPlugin::new();
     assert_eq!(plugin.name(), "metadata");
-    assert_eq!(plugin.version(), env!("CARGO_PKG_VERSION"), "all crates share the workspace version");
+    assert_eq!(
+        plugin.version(),
+        env!("CARGO_PKG_VERSION"),
+        "all crates share the workspace version"
+    );
 
     let dir = common::temp_dir("ac2_contract");
     let path = common::write_file(&dir, "dummy.jpg", &common::plain_jpeg(16, 16));
@@ -55,7 +59,9 @@ fn test_ac2_plugin_sdk_contract() {
     );
 
     let ctx = PluginContext::new(Arc::new(NoopCapabilities));
-    let processed = plugin.process(doc, &ctx).expect("SDK contract execution failed");
+    let processed = plugin
+        .process(doc, &ctx)
+        .expect("SDK contract execution failed");
     assert!(processed.metadata.is_some());
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -90,7 +96,11 @@ fn test_ac3_host_capability_enforcement() {
 #[test]
 fn test_ac4_lossless_metadata_extraction() {
     let dir = common::temp_dir("ac4_metadata");
-    let path = common::write_file(&dir, "sample.jpg", &common::jpeg_with_exif("Sony", "ILCE-7RM4", Some((52.520008, 13.404954))));
+    let path = common::write_file(
+        &dir,
+        "sample.jpg",
+        &common::jpeg_with_exif("Sony", "ILCE-7RM4", Some((52.520008, 13.404954))),
+    );
     let plugin = MetadataPlugin::new();
     let doc = UnifiedDocument::new(
         "doc-test-4",
@@ -109,11 +119,26 @@ fn test_ac4_lossless_metadata_extraction() {
     let meta = enriched.metadata.expect("Metadata missing");
     assert_eq!(meta.camera_make.as_deref(), Some("Sony"));
     assert_eq!(meta.camera_model.as_deref(), Some("ILCE-7RM4"));
-    assert!(!meta.raw_tags.is_empty(), "Raw tags must be preserved without data loss");
-    assert!(meta.raw_tags.keys().any(|k| k.starts_with("Exif.")), "individual EXIF tags are kept");
-    assert!(meta.raw_tags.contains_key("Exif"), "raw_tags must contain structured Exif object");
-    assert!(meta.raw_tags.contains_key("IPTC"), "raw_tags must contain structured IPTC object");
-    assert!(meta.raw_tags.contains_key("XMP"), "raw_tags must contain structured XMP object");
+    assert!(
+        !meta.raw_tags.is_empty(),
+        "Raw tags must be preserved without data loss"
+    );
+    assert!(
+        meta.raw_tags.keys().any(|k| k.starts_with("Exif.")),
+        "individual EXIF tags are kept"
+    );
+    assert!(
+        meta.raw_tags.contains_key("Exif"),
+        "raw_tags must contain structured Exif object"
+    );
+    assert!(
+        meta.raw_tags.contains_key("IPTC"),
+        "raw_tags must contain structured IPTC object"
+    );
+    assert!(
+        meta.raw_tags.contains_key("XMP"),
+        "raw_tags must contain structured XMP object"
+    );
     let loc = enriched.location.expect("GPS from EXIF");
     assert!((loc.latitude.unwrap() - 52.520008).abs() < 1e-4);
     let _ = std::fs::remove_dir_all(&dir);
@@ -135,9 +160,11 @@ fn test_ac5_reversegeo_and_countryflag() {
             sha256: None,
         },
     );
-    let mut loc = wasm_geo_models::LocationInfo::default();
-    loc.latitude = Some(52.52);
-    loc.longitude = Some(13.405);
+    let loc = wasm_geo_models::LocationInfo {
+        latitude: Some(52.52),
+        longitude: Some(13.405),
+        ..Default::default()
+    };
     doc.location = Some(loc);
 
     let ctx = PluginContext::new(Arc::new(NoopCapabilities));
@@ -186,15 +213,29 @@ fn test_ac6_thumbnail_and_ai_tagging() {
     assert_eq!(doc.thumbnails.len(), 3);
     assert_eq!(doc.thumbnails[0].size_label, "small");
     let dims: Vec<(u32, u32)> = doc.thumbnails.iter().map(|t| (t.width, t.height)).collect();
-    assert_eq!(dims, vec![(128, 96), (512, 384), (1024, 768)], "aspect ratio 4:3 kept");
-    assert!(doc.thumbnails.iter().all(|t| std::path::Path::new(&t.path).is_file()));
+    assert_eq!(
+        dims,
+        vec![(128, 96), (512, 384), (1024, 768)],
+        "aspect ratio 4:3 kept"
+    );
+    assert!(doc
+        .thumbnails
+        .iter()
+        .all(|t| std::path::Path::new(&t.path).is_file()));
 
     // AI tagging runs through an exchangeable VisionModel (ADR 0002); a test model stands in here.
     let doc = ai_plugin.process(doc, &ctx).unwrap();
     let ai = doc.ai.clone().expect("AI tagging output missing");
     assert!(!ai.tags.is_empty());
     assert!(!ai.description.is_empty());
-    assert!(AiTaggingPlugin::new().process(doc, &ctx).unwrap().ai.is_some(), "existing result is kept without a model");
+    assert!(
+        AiTaggingPlugin::new()
+            .process(doc, &ctx)
+            .unwrap()
+            .ai
+            .is_some(),
+        "existing result is kept without a model"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -221,7 +262,11 @@ fn test_ac7_duplicate_and_timeline() {
     let doc = dup_plugin.process(doc, &ctx).unwrap();
     let dup = doc.duplicate.as_ref().expect("Duplicate info missing");
     assert!(!dup.sha256.is_empty());
-    assert_eq!(dup.phash.as_ref().map(|h| h.len()), Some(16), "64-bit dHash");
+    assert_eq!(
+        dup.phash.as_ref().map(|h| h.len()),
+        Some(16),
+        "64-bit dHash"
+    );
 
     let doc = timeline_plugin.process(doc, &ctx).unwrap();
     let timeline = doc.timeline.expect("Timeline info missing");
@@ -250,7 +295,9 @@ fn test_ac8_sqlite_storage_and_persistence() {
     );
 
     storage.save_document(&doc).expect("Storage save failed");
-    let retrieved = storage.get_document("doc-test-8").expect("Document not found");
+    let retrieved = storage
+        .get_document("doc-test-8")
+        .expect("Document not found");
     assert_eq!(retrieved.id, "doc-test-8");
     assert_eq!(retrieved.file.size_bytes, 9999);
     let _ = std::fs::remove_file(&db_path);
@@ -262,7 +309,15 @@ fn test_ac9_end_to_end_pipeline() {
     let db_path = std::env::temp_dir().join(format!("media_e2e_{}.db", uuid_simple()));
     let db_path_str = db_path.to_str().unwrap();
     let mut config = common::with_components(AppConfig::default());
-    config.plugins.get_mut("ai-tagging").unwrap().settings.insert("model_path".to_string(), common::clip_model_path().to_string_lossy().to_string());
+    config
+        .plugins
+        .get_mut("ai-tagging")
+        .unwrap()
+        .settings
+        .insert(
+            "model_path".to_string(),
+            common::clip_model_path().to_string_lossy().to_string(),
+        );
     let storage = Arc::new(Storage::new(db_path_str));
     storage.init_schema().unwrap();
 
@@ -271,7 +326,11 @@ fn test_ac9_end_to_end_pipeline() {
     let pipeline = Pipeline::new(config, runtime, storage.clone());
 
     let dir = common::temp_dir("ac9_e2e");
-    let path = common::write_file(&dir, "complete_photo.jpg", &common::jpeg_with_exif("Sony", "ILCE-7RM4", Some((52.52, 13.405))));
+    let path = common::write_file(
+        &dir,
+        "complete_photo.jpg",
+        &common::jpeg_with_exif("Sony", "ILCE-7RM4", Some((52.52, 13.405))),
+    );
     let doc = UnifiedDocument::new(
         "doc-e2e-final",
         FileInfo {
@@ -290,13 +349,22 @@ fn test_ac9_end_to_end_pipeline() {
     assert_eq!(processed.thumbnails.len(), 3);
     // All three engines run (ADR 0009, ADR 0010): an embedding from CLIP; YuNet and PaddleOCR find
     // nothing in this image.
-    assert_eq!(processed.ai.as_ref().and_then(|a| a.embedding.as_ref()).map(|e| e.len()), Some(512));
+    assert_eq!(
+        processed
+            .ai
+            .as_ref()
+            .and_then(|a| a.embedding.as_ref())
+            .map(|e| e.len()),
+        Some(512)
+    );
     assert_eq!(processed.ocr.as_ref().map(|o| o.regions.len()), Some(0));
     assert_eq!(processed.faces.as_ref().map(|f| f.faces.len()), Some(0));
     assert!(processed.duplicate.is_some());
     assert!(processed.timeline.is_some());
 
-    let stored = storage.get_document("doc-e2e-final").expect("Stored doc missing");
+    let stored = storage
+        .get_document("doc-e2e-final")
+        .expect("Stored doc missing");
     assert_eq!(stored.id, "doc-e2e-final");
     assert_eq!(stored.country.unwrap().country_code, "DE");
 

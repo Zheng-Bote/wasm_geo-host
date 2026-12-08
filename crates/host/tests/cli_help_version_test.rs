@@ -40,7 +40,12 @@ fn test_ac1_help_flags_and_subcommand() {
         let stderr = String::from_utf8_lossy(&out.stderr);
 
         assert_eq!(out.status.code(), Some(0), "{}: stderr={}", flag, stderr);
-        assert!(stderr.is_empty(), "{}: unexpected stderr:\n{}", flag, stderr);
+        assert!(
+            stderr.is_empty(),
+            "{}: unexpected stderr:\n{}",
+            flag,
+            stderr
+        );
         for token in required {
             assert!(
                 stdout.contains(token),
@@ -72,8 +77,18 @@ fn test_ac2_version_flags() {
         let stderr = String::from_utf8_lossy(&out.stderr);
 
         assert_eq!(out.status.code(), Some(0), "{}: stderr={}", flag, stderr);
-        assert!(stderr.is_empty(), "{}: unexpected stderr:\n{}", flag, stderr);
-        assert_eq!(stdout.trim(), expected, "{}: unexpected version output", flag);
+        assert!(
+            stderr.is_empty(),
+            "{}: unexpected stderr:\n{}",
+            flag,
+            stderr
+        );
+        assert_eq!(
+            stdout.trim(),
+            expected,
+            "{}: unexpected version output",
+            flag
+        );
         let entries = dir_entries(&dir);
         assert!(
             entries.is_empty(),
@@ -96,7 +111,12 @@ fn test_ac3_unknown_option_exits_2_without_side_effects() {
         let stderr = String::from_utf8_lossy(&out.stderr);
 
         assert_eq!(out.status.code(), Some(2), "{}: stderr={}", flag, stderr);
-        assert!(stdout.is_empty(), "{}: unexpected stdout:\n{}", flag, stdout);
+        assert!(
+            stdout.is_empty(),
+            "{}: unexpected stdout:\n{}",
+            flag,
+            stdout
+        );
         assert!(
             stderr.contains(flag) && stderr.contains("Usage:"),
             "{}: stderr must mention option and usage:\n{}",
@@ -149,6 +169,10 @@ fn test_ac5_docs_updated() {
     }
     let changelog = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
     for needle in ["#105", "--help", "--version", "-V"] {
-        assert!(changelog.contains(needle), "CHANGELOG.md missing '{}'", needle);
+        assert!(
+            changelog.contains(needle),
+            "CHANGELOG.md missing '{}'",
+            needle
+        );
     }
 }

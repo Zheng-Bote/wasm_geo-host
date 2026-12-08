@@ -20,7 +20,8 @@ fn test_ac1_weather_info_serialization() {
     };
 
     let serialized = serde_json::to_string(&weather).expect("Serialization failed");
-    let deserialized: WeatherInfo = serde_json::from_str(&serialized).expect("Deserialization failed");
+    let deserialized: WeatherInfo =
+        serde_json::from_str(&serialized).expect("Deserialization failed");
 
     assert_eq!(weather, deserialized);
     assert_eq!(deserialized.temperature, Some(22.5));
@@ -33,14 +34,34 @@ fn test_ac1_weather_info_serialization() {
 fn test_ac2_plugin_contract_metadata() {
     let plugin = WeatherEnrichPlugin::new();
     assert_eq!(plugin.name(), "weather-enrich");
-    assert_eq!(plugin.version(), env!("CARGO_PKG_VERSION"), "all crates share the workspace version");
+    assert_eq!(
+        plugin.version(),
+        env!("CARGO_PKG_VERSION"),
+        "all crates share the workspace version"
+    );
 }
 
 // Mock capabilities for KV caching and HTTP observation
 /// Open-Meteo archive response for one day (24 hourly values; 12:00 = 18.5 °C, code 2).
 fn open_meteo_fixture() -> String {
-    let temps: Vec<String> = (0..24).map(|h| if h == 12 { "18.5".to_string() } else { "10.0".to_string() }).collect();
-    let codes: Vec<String> = (0..24).map(|h| if h == 12 { "2".to_string() } else { "0".to_string() }).collect();
+    let temps: Vec<String> = (0..24)
+        .map(|h| {
+            if h == 12 {
+                "18.5".to_string()
+            } else {
+                "10.0".to_string()
+            }
+        })
+        .collect();
+    let codes: Vec<String> = (0..24)
+        .map(|h| {
+            if h == 12 {
+                "2".to_string()
+            } else {
+                "0".to_string()
+            }
+        })
+        .collect();
     format!(
         r#"{{"hourly":{{"time":[],"temperature_2m":[{}],"weather_code":[{}],"relative_humidity_2m":[{}],"precipitation":[{}],"is_day":[{}]}}}}"#,
         temps.join(","),
@@ -81,7 +102,10 @@ impl HostCapabilities for MockKvCapabilities {
         Ok(self.kv_store.lock().unwrap().get(key).cloned())
     }
     fn kv_set(&self, key: &str, value: &str) -> PluginResult<()> {
-        self.kv_store.lock().unwrap().insert(key.to_string(), value.to_string());
+        self.kv_store
+            .lock()
+            .unwrap()
+            .insert(key.to_string(), value.to_string());
         Ok(())
     }
 }
@@ -117,24 +141,37 @@ fn test_ac3_kv_caching_and_http_avoidance() {
 
     // 1. First run: cache is empty, HTTP should be called and KV set
     let res1 = plugin.process(doc.clone(), &ctx).expect("Process 1 failed");
-    assert_eq!(res1.weather.as_ref().and_then(|w| w.temperature), Some(18.5));
+    assert_eq!(
+        res1.weather.as_ref().and_then(|w| w.temperature),
+        Some(18.5)
+    );
     assert_eq!(caps.http_calls.lock().unwrap().len(), 1);
 
     // 2. Second run: cache is present, HTTP count should remain 1
     let res2 = plugin.process(doc, &ctx).expect("Process 2 failed");
     assert!(res2.weather.is_some());
-    assert_eq!(caps.http_calls.lock().unwrap().len(), 1, "HTTP must not be called when KV cache hits");
+    assert_eq!(
+        caps.http_calls.lock().unwrap().len(),
+        1,
+        "HTTP must not be called when KV cache hits"
+    );
 }
 
 // weather-enrich AC-4: Open-Meteo response maps standard WMO codes to human-readable condition strings and emoji icons
 #[test]
 fn test_ac4_wmo_code_mapping() {
     assert_eq!(WeatherEnrichPlugin::map_wmo_code(0), ("Clear Sky", "☀️"));
-    assert_eq!(WeatherEnrichPlugin::map_wmo_code(2), ("Partly Cloudy", "⛅"));
+    assert_eq!(
+        WeatherEnrichPlugin::map_wmo_code(2),
+        ("Partly Cloudy", "⛅")
+    );
     assert_eq!(WeatherEnrichPlugin::map_wmo_code(45), ("Foggy", "🌫️"));
     assert_eq!(WeatherEnrichPlugin::map_wmo_code(61), ("Rain", "🌧️"));
     assert_eq!(WeatherEnrichPlugin::map_wmo_code(71), ("Snow Fall", "❄️"));
-    assert_eq!(WeatherEnrichPlugin::map_wmo_code(95), ("Thunderstorm", "⛈️"));
+    assert_eq!(
+        WeatherEnrichPlugin::map_wmo_code(95),
+        ("Thunderstorm", "⛈️")
+    );
 }
 
 // weather-enrich AC-5: SQLite persistence stores weather metrics in the weather table
@@ -171,7 +208,9 @@ fn test_ac5_sqlite_weather_persistence() {
     storage.save_document(&doc).expect("Save document failed");
 
     // Retrieve via Storage::get_document
-    let loaded = storage.get_document("photo-w-sql").expect("Photo not found");
+    let loaded = storage
+        .get_document("photo-w-sql")
+        .expect("Photo not found");
     assert!(loaded.weather.is_some());
     let w = loaded.weather.unwrap();
     assert_eq!(w.condition, "Snow Fall");
@@ -213,17 +252,33 @@ fn test_ac6_end_to_end_weather_enrichment() {
     });
 
     let enriched = plugin.process(doc, &ctx).expect("Enrichment failed");
-    let w = enriched.weather.expect("measured weather from the response");
+    let w = enriched
+        .weather
+        .expect("measured weather from the response");
     assert_eq!(w.temperature, Some(18.5));
-    assert_eq!((w.wmo_code, w.condition.as_str(), w.icon_emoji.as_str()), (2, "Partly Cloudy", "⛅"));
+    assert_eq!(
+        (w.wmo_code, w.condition.as_str(), w.icon_emoji.as_str()),
+        (2, "Partly Cloudy", "⛅")
+    );
     assert_eq!(w.humidity_percent, Some(60));
     let calls = caps.http_calls.lock().unwrap();
-    assert!(calls[0].contains("latitude=35.68&longitude=139.76&start_date=2025-04-01"), "{}", calls[0]);
-    assert!(caps.kv_store.lock().unwrap().contains_key("weather:35.68:139.76:2025-04-01-12"));
+    assert!(
+        calls[0].contains("latitude=35.68&longitude=139.76&start_date=2025-04-01"),
+        "{}",
+        calls[0]
+    );
+    assert!(caps
+        .kv_store
+        .lock()
+        .unwrap()
+        .contains_key("weather:35.68:139.76:2025-04-01-12"));
 
     // Without coordinates or HTTP there is no weather (ADR 0002, no estimate).
     let offline = WeatherEnrichPlugin::new()
-        .process(enriched_without_weather(), &PluginContext::new(Arc::new(NoopCapabilities)))
+        .process(
+            enriched_without_weather(),
+            &PluginContext::new(Arc::new(NoopCapabilities)),
+        )
         .unwrap();
     assert!(offline.weather.is_none());
 }
@@ -239,7 +294,11 @@ fn enriched_without_weather() -> UnifiedDocument {
             sha256: None,
         },
     );
-    doc.location = Some(LocationInfo { latitude: Some(35.68), longitude: Some(139.76), ..Default::default() });
+    doc.location = Some(LocationInfo {
+        latitude: Some(35.68),
+        longitude: Some(139.76),
+        ..Default::default()
+    });
     doc.timeline = Some(TimelineInfo {
         taken_at: Some(Utc.with_ymd_and_hms(2025, 4, 1, 12, 0, 0).unwrap()),
         imported_at: Utc::now(),

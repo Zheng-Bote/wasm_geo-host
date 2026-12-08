@@ -55,10 +55,15 @@ pub fn build(labels_text: &str, model_bytes: Vec<u8>, tokenizer: &Path) -> Resul
     let labels = parse_labels(labels_text)?;
     let model_sha: [u8; 32] = Sha256::digest(&model_bytes).into();
     let labels_sha: [u8; 32] = Sha256::digest(labels_text.as_bytes()).into();
-    let tok = tokenizers::Tokenizer::from_file(tokenizer).map_err(|e| format!("tokenizer: {}", e))?;
+    let tok =
+        tokenizers::Tokenizer::from_file(tokenizer).map_err(|e| format!("tokenizer: {}", e))?;
     let model = Model::load(model_bytes).map_err(|e| format!("text model: {}", e))?;
-    let ids_node = model.node_id("input_ids").map_err(|e| format!("text model input: {}", e))?;
-    let out_node = model.node_id("text_embeds").map_err(|e| format!("text model output: {}", e))?;
+    let ids_node = model
+        .node_id("input_ids")
+        .map_err(|e| format!("text model input: {}", e))?;
+    let out_node = model
+        .node_id("text_embeds")
+        .map_err(|e| format!("text model output: {}", e))?;
 
     let mut out = Vec::new();
     out.extend_from_slice(MAGIC);
@@ -69,12 +74,18 @@ pub fn build(labels_text: &str, model_bytes: Vec<u8>, tokenizer: &Path) -> Resul
     out.extend_from_slice(&labels_sha);
     out.extend_from_slice(&model_sha);
     for label in &labels {
-        let enc = tok.encode(format!("{}{}", PROMPT_PREFIX, label), true).map_err(|e| format!("'{}': {}", label, e))?;
+        let enc = tok
+            .encode(format!("{}{}", PROMPT_PREFIX, label), true)
+            .map_err(|e| format!("'{}': {}", label, e))?;
         let ids: Vec<i32> = enc.get_ids().iter().map(|&i| i as i32).collect();
         let n = ids.len();
         let input = NdTensor::<i32, 2>::from_data([1, n], ids);
         let values = model
-            .run(vec![(ids_node, Value::from(input).into())], &[out_node], None)
+            .run(
+                vec![(ids_node, Value::from(input).into())],
+                &[out_node],
+                None,
+            )
             .map_err(|e| format!("'{}': {}", label, e))?;
         let t: Tensor<f32> = values
             .into_iter()
@@ -84,7 +95,12 @@ pub fn build(labels_text: &str, model_bytes: Vec<u8>, tokenizer: &Path) -> Resul
             .map_err(|e| format!("'{}': unexpected output {:?}", label, e))?;
         let v = normalize(t.to_vec())?;
         if v.len() != DIM {
-            return Err(format!("'{}': embedding has dimension {}, expected {}", label, v.len(), DIM));
+            return Err(format!(
+                "'{}': embedding has dimension {}, expected {}",
+                label,
+                v.len(),
+                DIM
+            ));
         }
         for x in v {
             out.extend_from_slice(&x.to_le_bytes());
@@ -98,9 +114,16 @@ pub fn build(labels_text: &str, model_bytes: Vec<u8>, tokenizer: &Path) -> Resul
 }
 
 /// Builds and writes `labels.bin` atomically (`<output>.tmp`, then rename).
-pub fn write(labels: &Path, model: &Path, tokenizer: &Path, output: &Path) -> Result<usize, String> {
-    let text = std::fs::read_to_string(labels).map_err(|e| format!("{}: {}", labels.display(), e))?;
-    let model_bytes = std::fs::read(model).map_err(|e| format!("{}: {} (run `make models`)", model.display(), e))?;
+pub fn write(
+    labels: &Path,
+    model: &Path,
+    tokenizer: &Path,
+    output: &Path,
+) -> Result<usize, String> {
+    let text =
+        std::fs::read_to_string(labels).map_err(|e| format!("{}: {}", labels.display(), e))?;
+    let model_bytes = std::fs::read(model)
+        .map_err(|e| format!("{}: {} (run `make models`)", model.display(), e))?;
     let bytes = build(&text, model_bytes, tokenizer)?;
     let tmp = output.with_extension("bin.tmp");
     std::fs::write(&tmp, &bytes).map_err(|e| format!("{}: {}", tmp.display(), e))?;

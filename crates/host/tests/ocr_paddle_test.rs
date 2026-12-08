@@ -13,7 +13,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 fn fixture(name: &str) -> PathBuf {
-    common::repo_root().join("crates/host/tests/fixtures/ocr").join(name)
+    common::repo_root()
+        .join("crates/host/tests/fixtures/ocr")
+        .join(name)
 }
 
 fn doc(path: &str) -> UnifiedDocument {
@@ -21,7 +23,11 @@ fn doc(path: &str) -> UnifiedDocument {
         "ocr-doc",
         FileInfo {
             path: path.to_string(),
-            filename: Path::new(path).file_name().unwrap().to_string_lossy().to_string(),
+            filename: Path::new(path)
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .to_string(),
             size_bytes: 0,
             mime_type: "image/png".to_string(),
             sha256: None,
@@ -32,10 +38,20 @@ fn doc(path: &str) -> UnifiedDocument {
 /// Runs the plugin natively with real file access; returns the result and the warnings.
 fn ocr(path: &str, settings: &[(&str, &str)]) -> (Option<OcrInfo>, Vec<String>) {
     let caps = Arc::new(common::LogCaps::default());
-    let map: HashMap<String, String> = settings.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let map: HashMap<String, String> = settings
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
     let ctx = PluginContext::with_settings(caps.clone(), map);
     let out = OcrTextPlugin::new().process(doc(path), &ctx).unwrap();
-    let warnings = caps.logs.lock().unwrap().iter().filter(|(l, _)| l == "warn").map(|(_, m)| m.clone()).collect();
+    let warnings = caps
+        .logs
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(l, _)| l == "warn")
+        .map(|(_, m)| m.clone())
+        .collect();
     (out.ocr, warnings)
 }
 
@@ -61,9 +77,19 @@ fn test_ac1_german_text_lines() {
 // ocr-text-paddle AC-2: on the CC0 photo strass.jpg the result contains "Straß" and "Rückholz"
 #[test]
 fn test_ac2_photo_with_umlaut_and_sharp_s() {
-    let info = ocr(fixture("strass.jpg").to_str().unwrap(), &[]).0.expect("result");
-    assert!(info.combined_text.contains("Straß"), "{:?}", info.combined_text);
-    assert!(info.combined_text.contains("Rückholz"), "{:?}", info.combined_text);
+    let info = ocr(fixture("strass.jpg").to_str().unwrap(), &[])
+        .0
+        .expect("result");
+    assert!(
+        info.combined_text.contains("Straß"),
+        "{:?}",
+        info.combined_text
+    );
+    assert!(
+        info.combined_text.contains("Rückholz"),
+        "{:?}",
+        info.combined_text
+    );
 }
 
 // ocr-text-paddle AC-3: an image without text gives Some with an empty list and an empty combined_text
@@ -72,7 +98,11 @@ fn test_ac3_no_text() {
     let path = common::repo_root().join("Examples/sample.jpg");
     let (info, warnings) = ocr(path.to_str().unwrap(), &[]);
     let info = info.unwrap_or_else(|| panic!("no result: {:?}", warnings));
-    assert!(info.regions.is_empty() && info.combined_text.is_empty(), "{:?}", info);
+    assert!(
+        info.regions.is_empty() && info.combined_text.is_empty(),
+        "{:?}",
+        info
+    );
 }
 
 // ocr-text-paddle AC-4: an unreadable file, a truncated JPEG or an unsupported format (HEIC) leave doc.ocr None and warn with path and cause
@@ -81,12 +111,26 @@ fn test_ac4_unreadable_and_unsupported() {
     let dir = common::temp_dir("paddle_ac4");
     let full = std::fs::read(fixture("strass.jpg")).unwrap();
     let truncated = common::write_file(&dir, "truncated.jpg", &full[..full.len() / 3]);
-    let heic = common::repo_root().join("Examples/sample.heic").to_string_lossy().to_string();
+    let heic = common::repo_root()
+        .join("Examples/sample.heic")
+        .to_string_lossy()
+        .to_string();
     let missing = dir.join("missing.jpg").to_string_lossy().to_string();
-    for (path, cause) in [(missing.as_str(), "cannot read"), (truncated.as_str(), "truncated"), (heic.as_str(), "format")] {
+    for (path, cause) in [
+        (missing.as_str(), "cannot read"),
+        (truncated.as_str(), "truncated"),
+        (heic.as_str(), "format"),
+    ] {
         let (info, warnings) = ocr(path, &[]);
         assert!(info.is_none(), "{}: {:?}", path, info);
-        assert!(warnings.iter().any(|w| w.starts_with("ocr-text:") && w.contains(path) && w.contains(cause)), "{}: {:?}", path, warnings);
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.starts_with("ocr-text:") && w.contains(path) && w.contains(cause)),
+            "{}: {:?}",
+            path,
+            warnings
+        );
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -100,12 +144,25 @@ fn test_ac5_normalised_ordered_deterministic() {
     assert_eq!(a, b);
     for r in &a.regions {
         let bb = &r.bbox;
-        assert!(bb.x >= 0.0 && bb.y >= 0.0 && bb.width > 0.0 && bb.height > 0.0, "{:?}", bb);
-        assert!(bb.x + bb.width <= 1.0 + 1e-6 && bb.y + bb.height <= 1.0 + 1e-6, "{:?}", bb);
+        assert!(
+            bb.x >= 0.0 && bb.y >= 0.0 && bb.width > 0.0 && bb.height > 0.0,
+            "{:?}",
+            bb
+        );
+        assert!(
+            bb.x + bb.width <= 1.0 + 1e-6 && bb.y + bb.height <= 1.0 + 1e-6,
+            "{:?}",
+            bb
+        );
         assert!((0.0..=1.0).contains(&r.confidence), "{}", r.confidence);
     }
     for w in a.regions.windows(2) {
-        assert!(w[0].bbox.y < w[1].bbox.y, "{:?} before {:?}", w[0].text, w[1].text);
+        assert!(
+            w[0].bbox.y < w[1].bbox.y,
+            "{:?} before {:?}",
+            w[0].text,
+            w[1].text
+        );
     }
 }
 
@@ -118,7 +175,11 @@ fn test_ac5_component_matches() {
     config.component_cache = false;
     config.pipeline = vec!["ocr-text".to_string()];
     let rt = PluginRuntime::new(config).unwrap();
-    let out = rt.execute_plugin("ocr-text", doc(&path)).unwrap().ocr.expect("ocr");
+    let out = rt
+        .execute_plugin("ocr-text", doc(&path))
+        .unwrap()
+        .ocr
+        .expect("ocr");
     assert_eq!(lines(&out), lines(&native));
 }
 
@@ -132,14 +193,28 @@ fn test_ac6_min_confidence_and_max_regions() {
     assert!(strict.regions.iter().all(|r| r.confidence >= 1.0));
     let (limited, warnings) = ocr(&path, &[("max_regions", "2")]);
     assert_eq!(limited.unwrap().regions.len(), 2);
-    assert!(warnings.iter().any(|w| w.contains("4 text lines found, read the 2 most confident (max_regions)")), "{:?}", warnings);
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("4 text lines found, read the 2 most confident (max_regions)")),
+        "{:?}",
+        warnings
+    );
 }
 
 // ocr-text-paddle AC-7: primary_language is always None
 #[test]
 fn test_ac7_no_primary_language() {
     for name in ["german-text.png", "strass.jpg"] {
-        assert_eq!(ocr(fixture(name).to_str().unwrap(), &[]).0.unwrap().primary_language, None, "{}", name);
+        assert_eq!(
+            ocr(fixture(name).to_str().unwrap(), &[])
+                .0
+                .unwrap()
+                .primary_language,
+            None,
+            "{}",
+            name
+        );
     }
 }
 
@@ -149,17 +224,31 @@ fn test_ac8_embedded_models_and_attribution() {
     let root = common::repo_root();
     let models = root.join("plugins/ocr-text/models");
     let source = std::fs::read_to_string(models.join("SOURCE.md")).unwrap();
-    for (bytes, file) in [(DET_MODEL, "PP-OCRv5_mobile_det.onnx"), (REC_MODEL, "latin_PP-OCRv5_mobile_rec.onnx")] {
+    for (bytes, file) in [
+        (DET_MODEL, "PP-OCRv5_mobile_det.onnx"),
+        (REC_MODEL, "latin_PP-OCRv5_mobile_rec.onnx"),
+    ] {
         assert_eq!(std::fs::read(models.join(file)).unwrap(), bytes);
         let hash = format!("{:x}", Sha256::digest(bytes));
-        assert!(source.contains(&hash), "SOURCE.md lacks {} for {}", hash, file);
+        assert!(
+            source.contains(&hash),
+            "SOURCE.md lacks {} for {}",
+            hash,
+            file
+        );
     }
-    assert!(std::fs::read_to_string(models.join("LICENSE")).unwrap().contains("Apache License"));
+    assert!(std::fs::read_to_string(models.join("LICENSE"))
+        .unwrap()
+        .contains("Apache License"));
     let engine = PaddleOcrEngine::new().unwrap();
     assert_eq!(engine.name(), ENGINE_NAME);
     for file in ["NOTICE", "plugins/ocr-text/README.md"] {
         let text = std::fs::read_to_string(root.join(file)).unwrap();
-        assert!(text.contains("PaddleOCR") && text.contains("PP-OCRv5") && text.contains("Apache-2.0"), "{} lacks the attribution", file);
+        assert!(
+            text.contains("PaddleOCR") && text.contains("PP-OCRv5") && text.contains("Apache-2.0"),
+            "{} lacks the attribution",
+            file
+        );
     }
 }
 
@@ -171,7 +260,13 @@ fn test_ac9_enabled_with_limits_and_large_image() {
     for name in ["config.yaml", "config_mac-studio_32GB.yaml"] {
         configs.push(AppConfig::load_from_file(root.join(name)).unwrap());
         let text = std::fs::read_to_string(root.join(name)).unwrap();
-        let section = text.split("ocr-text:").nth(1).unwrap().split("face-detection:").next().unwrap();
+        let section = text
+            .split("ocr-text:")
+            .nth(1)
+            .unwrap()
+            .split("face-detection:")
+            .next()
+            .unwrap();
         assert!(!section.contains("experimental"), "{}: {}", name, section);
     }
     for cfg in &configs {
@@ -180,7 +275,12 @@ fn test_ac9_enabled_with_limits_and_large_image() {
     }
 
     let dir = common::temp_dir("paddle_ac9");
-    let big = image::imageops::resize(&image::open(fixture("strass.jpg")).unwrap().to_rgb8(), 3000, 4000, image::imageops::FilterType::Triangle);
+    let big = image::imageops::resize(
+        &image::open(fixture("strass.jpg")).unwrap().to_rgb8(),
+        3000,
+        4000,
+        image::imageops::FilterType::Triangle,
+    );
     let path = dir.join("big.jpg");
     big.save(&path).unwrap();
     let mut config = common::with_components(AppConfig::default());
@@ -188,9 +288,15 @@ fn test_ac9_enabled_with_limits_and_large_image() {
     config.pipeline = vec!["ocr-text".to_string()];
     let rt = PluginRuntime::new(config).unwrap();
     let start = Instant::now();
-    let out = rt.execute_plugin("ocr-text", doc(path.to_str().unwrap())).unwrap();
+    let out = rt
+        .execute_plugin("ocr-text", doc(path.to_str().unwrap()))
+        .unwrap();
     eprintln!("3000x4000 via host: {:?}", start.elapsed());
-    assert!(out.ocr.expect("ocr within the limits").combined_text.contains("Straß"));
+    assert!(out
+        .ocr
+        .expect("ocr within the limits")
+        .combined_text
+        .contains("Straß"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -225,12 +331,23 @@ fn test_ac10_full_text_search() {
     };
     let img = fixture("german-text.png").to_string_lossy().to_string();
     let out = run(&["process", &img, "--config", "config.yaml"]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let processed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert!(processed["ocr"]["combined_text"].as_str().unwrap().contains("München"));
+    assert!(processed["ocr"]["combined_text"]
+        .as_str()
+        .unwrap()
+        .contains("München"));
     let found = run(&["search", "München", "--config", "config.yaml"]);
     let stdout = String::from_utf8_lossy(&found.stdout);
-    assert!(stdout.contains("1 match(es)") && stdout.contains("german-text.png"), "{}", stdout);
+    assert!(
+        stdout.contains("1 match(es)") && stdout.contains("german-text.png"),
+        "{}",
+        stdout
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -244,10 +361,22 @@ fn test_ac11_fixture_sources() {
         if name == "SOURCES.md" {
             continue;
         }
-        let line = sources.lines().find(|l| l.starts_with(&format!("| `{}`", name))).unwrap_or_else(|| panic!("{} has no source line", name));
+        let line = sources
+            .lines()
+            .find(|l| l.starts_with(&format!("| `{}`", name)))
+            .unwrap_or_else(|| panic!("{} has no source line", name));
         assert!(line.contains("CC0"), "{}", line);
         let hash = format!("{:x}", Sha256::digest(std::fs::read(entry.path()).unwrap()));
-        assert!(sources.contains(&hash), "{}: SHA-256 {} not listed", name, hash);
+        assert!(
+            sources.contains(&hash),
+            "{}: SHA-256 {} not listed",
+            name,
+            hash
+        );
     }
-    assert!(sources.contains("commons.wikimedia.org") && sources.contains("Bruno413") && sources.contains("1600 px"));
+    assert!(
+        sources.contains("commons.wikimedia.org")
+            && sources.contains("Bruno413")
+            && sources.contains("1600 px")
+    );
 }

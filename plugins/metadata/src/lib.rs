@@ -28,10 +28,18 @@ impl PluginSettings for MetadataSettings {
 
     fn from_reader(base: &Self, r: &mut SettingsReader<'_>) -> Self {
         Self {
-            makernote_max_length: r.u32("makernote_max_length", &[], 64..=65536, base.makernote_max_length as u32)
-                as usize,
-            xmp_max_value_length: r.u32("xmp_max_value_length", &[], 64..=65536, base.xmp_max_value_length as u32)
-                as usize,
+            makernote_max_length: r.u32(
+                "makernote_max_length",
+                &[],
+                64..=65536,
+                base.makernote_max_length as u32,
+            ) as usize,
+            xmp_max_value_length: r.u32(
+                "xmp_max_value_length",
+                &[],
+                64..=65536,
+                base.xmp_max_value_length as u32,
+            ) as usize,
         }
     }
 }
@@ -39,6 +47,12 @@ impl PluginSettings for MetadataSettings {
 /// Metadata plugin extracting EXIF, IPTC, and XMP metadata without loss.
 pub struct MetadataPlugin {
     settings: SettingsCache<MetadataSettings>,
+}
+
+impl Default for MetadataPlugin {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl MetadataPlugin {
@@ -103,8 +117,9 @@ impl MetadataPlugin {
                 .read_from_container(&mut cursor)
                 .ok()
                 .or_else(|| {
-                    find_embedded_tiff_header(bytes)
-                        .and_then(|tiff_slice| exif::Reader::new().read_raw(tiff_slice.to_vec()).ok())
+                    find_embedded_tiff_header(bytes).and_then(|tiff_slice| {
+                        exif::Reader::new().read_raw(tiff_slice.to_vec()).ok()
+                    })
                 })
         };
 
@@ -120,14 +135,19 @@ impl MetadataPlugin {
                 let raw_val_str = f.display_value().with_unit(&reader).to_string();
                 let clean_val = raw_val_str.trim().trim_matches('"').trim().to_string();
 
-                let display_val = if clean_val.len() > settings.makernote_max_length && f.tag == exif::Tag::MakerNote {
+                let display_val = if clean_val.len() > settings.makernote_max_length
+                    && f.tag == exif::Tag::MakerNote
+                {
                     format!("<MakerNote {} bytes>", clean_val.len())
                 } else {
                     clean_val.clone()
                 };
 
                 raw_tags.insert(format!("Exif.{}", tag_name), display_val.clone());
-                exif_obj.insert(tag_name.clone(), serde_json::Value::String(display_val.clone()));
+                exif_obj.insert(
+                    tag_name.clone(),
+                    serde_json::Value::String(display_val.clone()),
+                );
 
                 match f.tag {
                     exif::Tag::Make => {
@@ -178,28 +198,48 @@ impl MetadataPlugin {
                         info.exposure_time = Some(raw_val_str);
                     }
                     exif::Tag::DateTimeOriginal => {
-                        raw_tags.insert("Exif.Photo.DateTimeOriginal".to_string(), clean_val.clone());
-                        exif_obj.insert("Photo.DateTimeOriginal".to_string(), serde_json::Value::String(clean_val));
+                        raw_tags
+                            .insert("Exif.Photo.DateTimeOriginal".to_string(), clean_val.clone());
+                        exif_obj.insert(
+                            "Photo.DateTimeOriginal".to_string(),
+                            serde_json::Value::String(clean_val),
+                        );
                     }
                     exif::Tag::DateTimeDigitized => {
-                        raw_tags.insert("Exif.Photo.DateTimeDigitized".to_string(), clean_val.clone());
-                        exif_obj.insert("Photo.DateTimeDigitized".to_string(), serde_json::Value::String(clean_val));
+                        raw_tags.insert(
+                            "Exif.Photo.DateTimeDigitized".to_string(),
+                            clean_val.clone(),
+                        );
+                        exif_obj.insert(
+                            "Photo.DateTimeDigitized".to_string(),
+                            serde_json::Value::String(clean_val),
+                        );
                     }
                     exif::Tag::DateTime => {
                         raw_tags.insert("Exif.Image.DateTime".to_string(), clean_val.clone());
-                        exif_obj.insert("Image.DateTime".to_string(), serde_json::Value::String(clean_val));
+                        exif_obj.insert(
+                            "Image.DateTime".to_string(),
+                            serde_json::Value::String(clean_val),
+                        );
                     }
                     exif::Tag::BodySerialNumber => {
                         raw_tags.insert("CameraSerialNumber".to_string(), clean_val.clone());
-                        exif_obj.insert("CameraSerialNumber".to_string(), serde_json::Value::String(clean_val));
+                        exif_obj.insert(
+                            "CameraSerialNumber".to_string(),
+                            serde_json::Value::String(clean_val),
+                        );
                     }
                     exif::Tag::LensSerialNumber => {
                         raw_tags.insert("LensSerialNumber".to_string(), clean_val.clone());
-                        exif_obj.insert("LensSerialNumber".to_string(), serde_json::Value::String(clean_val));
+                        exif_obj.insert(
+                            "LensSerialNumber".to_string(),
+                            serde_json::Value::String(clean_val),
+                        );
                     }
                     exif::Tag::GPSLatitude => {
                         if let exif::Value::Rational(ref v) = f.value {
-                            if v.len() >= 3 && v[0].denom != 0 && v[1].denom != 0 && v[2].denom != 0 {
+                            if v.len() >= 3 && v[0].denom != 0 && v[1].denom != 0 && v[2].denom != 0
+                            {
                                 let deg = v[0].num as f64 / v[0].denom as f64;
                                 let min = v[1].num as f64 / v[1].denom as f64;
                                 let sec = v[2].num as f64 / v[2].denom as f64;
@@ -212,7 +252,8 @@ impl MetadataPlugin {
                     }
                     exif::Tag::GPSLongitude => {
                         if let exif::Value::Rational(ref v) = f.value {
-                            if v.len() >= 3 && v[0].denom != 0 && v[1].denom != 0 && v[2].denom != 0 {
+                            if v.len() >= 3 && v[0].denom != 0 && v[1].denom != 0 && v[2].denom != 0
+                            {
                                 let deg = v[0].num as f64 / v[0].denom as f64;
                                 let min = v[1].num as f64 / v[1].denom as f64;
                                 let sec = v[2].num as f64 / v[2].denom as f64;
@@ -259,7 +300,12 @@ impl MetadataPlugin {
         extract_iptc_tags(bytes, &mut raw_tags, &mut iptc_obj);
 
         // 4. Extract all XMP (RDF attributes and elements) fields
-        extract_xmp_tags(bytes, &mut raw_tags, &mut xmp_obj, settings.xmp_max_value_length);
+        extract_xmp_tags(
+            bytes,
+            &mut raw_tags,
+            &mut xmp_obj,
+            settings.xmp_max_value_length,
+        );
 
         // Store structured objects "Exif", "IPTC", and "XMP" in raw_tags
         raw_tags.insert(
@@ -291,7 +337,8 @@ fn find_embedded_tiff_header(bytes: &[u8]) -> Option<&[u8]> {
         }
         // Or PNG 'eXIf' chunk
         if &bytes[i..i + 4] == b"eXIf" && i >= 4 {
-            let len = u32::from_be_bytes([bytes[i - 4], bytes[i - 3], bytes[i - 2], bytes[i - 1]]) as usize;
+            let len = u32::from_be_bytes([bytes[i - 4], bytes[i - 3], bytes[i - 2], bytes[i - 1]])
+                as usize;
             let start = i + 4;
             if start + len <= bytes.len() {
                 return Some(&bytes[start..start + len]);
@@ -316,7 +363,9 @@ fn parse_jpeg_dimensions(bytes: &[u8]) -> Option<(u16, u16)> {
         if len < 2 {
             break;
         }
-        if matches!(marker, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF) && i + 8 < bytes.len() {
+        if matches!(marker, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF)
+            && i + 8 < bytes.len()
+        {
             let h = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]);
             let w = u16::from_be_bytes([bytes[i + 7], bytes[i + 8]]);
             if w > 0 && h > 0 {
@@ -340,7 +389,7 @@ fn extract_iptc_tags(
         if &bytes[i..i + 6] == b"8BIM\x04\x04" {
             let name_len = bytes[i + 6] as usize;
             // Pascal string padded to even number of bytes (including length byte)
-            let padded_name_len = if (name_len + 1) % 2 == 0 {
+            let padded_name_len = if (name_len + 1).is_multiple_of(2) {
                 name_len + 1
             } else {
                 name_len + 2
@@ -377,7 +426,9 @@ fn extract_iptc_tags(
                     .iter()
                     .position(|&b| b == 0 || b < 0x20 && b != b'\t' && b != b'\n')
                     .unwrap_or(val_slice.len().min(256));
-                let val_str = String::from_utf8_lossy(&val_slice[..val_end]).trim().to_string();
+                let val_str = String::from_utf8_lossy(&val_slice[..val_end])
+                    .trim()
+                    .to_string();
                 if !key_name.is_empty() && !val_str.is_empty() {
                     let full_key = format!("Application2.{}", key_name);
                     raw_tags.insert(format!("IPTC.{}", full_key), val_str.clone());
@@ -504,7 +555,10 @@ fn parse_single_xmp_packet(
         let abs_close = abs_open + tag_close;
         let tag_header = &xmp_block[abs_open + 1..abs_close];
 
-        if !tag_header.starts_with('/') && !tag_header.starts_with('?') && !tag_header.starts_with('!') {
+        if !tag_header.starts_with('/')
+            && !tag_header.starts_with('?')
+            && !tag_header.starts_with('!')
+        {
             parse_xml_attributes(tag_header, raw_tags, xmp_obj, max_len);
         }
         cursor = abs_close + 1;
@@ -646,8 +700,13 @@ impl Plugin for MetadataPlugin {
         env!("CARGO_PKG_VERSION")
     }
 
-    fn process(&self, mut doc: UnifiedDocument, ctx: &PluginContext) -> PluginResult<UnifiedDocument> {
-        ctx.capabilities.log("info", "Starting lossless metadata extraction");
+    fn process(
+        &self,
+        mut doc: UnifiedDocument,
+        ctx: &PluginContext,
+    ) -> PluginResult<UnifiedDocument> {
+        ctx.capabilities
+            .log("info", "Starting lossless metadata extraction");
         let settings = self.settings.get_or_parse(ctx);
 
         let file_bytes = match ctx.capabilities.fs_read(&doc.file.path) {
@@ -655,7 +714,10 @@ impl Plugin for MetadataPlugin {
             Err(e) => {
                 ctx.capabilities.log(
                     "warn",
-                    &format!("metadata: cannot read '{}': {}; metadata left empty", doc.file.path, e),
+                    &format!(
+                        "metadata: cannot read '{}': {}; metadata left empty",
+                        doc.file.path, e
+                    ),
                 );
                 return Ok(doc);
             }

@@ -69,7 +69,9 @@ struct City {
 }
 
 fn open(dir: &Path, file: &str) -> Result<BufReader<File>, String> {
-    File::open(dir.join(file)).map(BufReader::new).map_err(|e| format!("{}: {}", file, e))
+    File::open(dir.join(file))
+        .map(BufReader::new)
+        .map_err(|e| format!("{}: {}", file, e))
 }
 
 /// Calls `f(line_no, columns)` for each non-empty, non-comment line.
@@ -91,15 +93,22 @@ fn for_each_row(
 }
 
 fn col<'a>(cols: &[&'a str], i: usize) -> Result<&'a str, String> {
-    cols.get(i).copied().ok_or_else(|| format!("missing column {}", i + 1))
+    cols.get(i)
+        .copied()
+        .ok_or_else(|| format!("missing column {}", i + 1))
 }
 
 fn parse_id(s: &str) -> Result<u64, String> {
-    s.trim().parse::<u64>().map_err(|_| format!("invalid geonameid '{}'", s))
+    s.trim()
+        .parse::<u64>()
+        .map_err(|_| format!("invalid geonameid '{}'", s))
 }
 
 fn parse_coord(s: &str, limit: f64) -> Result<i32, String> {
-    let v: f64 = s.trim().parse().map_err(|_| format!("invalid coordinate '{}'", s))?;
+    let v: f64 = s
+        .trim()
+        .parse()
+        .map_err(|_| format!("invalid coordinate '{}'", s))?;
     if !v.is_finite() || v.abs() > limit {
         return Err(format!("coordinate out of range '{}'", s));
     }
@@ -130,7 +139,11 @@ fn read_countries(dir: &Path) -> Result<Vec<Country>, String> {
             code: code.to_string(),
             name: col(c, 4)?.trim().to_string(),
             lang: first_language(col(c, 15)?),
-            geonameid: if gid.is_empty() { None } else { Some(parse_id(gid)?) },
+            geonameid: if gid.is_empty() {
+                None
+            } else {
+                Some(parse_id(gid)?)
+            },
         });
         Ok(())
     })?;
@@ -146,7 +159,11 @@ fn read_admin(dir: &Path, file: &str) -> Result<Vec<Admin>, String> {
         out.push(Admin {
             key: col(c, 0)?.trim().to_string(),
             name: col(c, 1)?.trim().to_string(),
-            geonameid: if gid.is_empty() { None } else { Some(parse_id(gid)?) },
+            geonameid: if gid.is_empty() {
+                None
+            } else {
+                Some(parse_id(gid)?)
+            },
         });
         Ok(())
     })?;
@@ -202,12 +219,14 @@ fn read_alternate_names(
         if name.is_empty() {
             return Ok(());
         }
-        out.entry((gid, lang.to_string())).or_default().push(AltName {
-            id: parse_id(col(c, 0)?)?,
-            name: name.to_string(),
-            preferred: flag(4),
-            short: flag(5),
-        });
+        out.entry((gid, lang.to_string()))
+            .or_default()
+            .push(AltName {
+                id: parse_id(col(c, 0)?)?,
+                name: name.to_string(),
+                preferred: flag(4),
+                short: flag(5),
+            });
         Ok(())
     })?;
     Ok(out)
@@ -219,7 +238,9 @@ impl Names {
     /// Places and divisions: preferred first, then not short, then the lowest id.
     fn place(&self, gid: Option<u64>, lang: Option<&str>) -> Option<&str> {
         let list = self.0.get(&(gid?, lang?.to_string()))?;
-        list.iter().min_by_key(|a| (!a.preferred, a.short, a.id)).map(|a| a.name.as_str())
+        list.iter()
+            .min_by_key(|a| (!a.preferred, a.short, a.id))
+            .map(|a| a.name.as_str())
     }
 
     /// First-level divisions (ADR 0008): the base name (preferred name, else `fallback`), or a
@@ -227,8 +248,12 @@ impl Names {
     /// (lowest id among several). No name is built or cut.
     fn region<'a>(&'a self, gid: Option<u64>, lang: Option<&str>, fallback: &'a str) -> &'a str {
         let base = self.place(gid, lang).unwrap_or(fallback);
-        let (Some(gid), Some(lang)) = (gid, lang) else { return base };
-        let Some(list) = self.0.get(&(gid, lang.to_string())) else { return base };
+        let (Some(gid), Some(lang)) = (gid, lang) else {
+            return base;
+        };
+        let Some(list) = self.0.get(&(gid, lang.to_string())) else {
+            return base;
+        };
         list.iter()
             .filter(|a| a.short && a.name != base && contains_words(base, &a.name))
             .min_by_key(|a| a.id)
@@ -239,7 +264,9 @@ impl Names {
     /// Countries: short form first, then preferred, then the lowest id.
     fn country(&self, gid: Option<u64>, lang: Option<&str>) -> Option<&str> {
         let list = self.0.get(&(gid?, lang?.to_string()))?;
-        list.iter().min_by_key(|a| (!a.short, !a.preferred, a.id)).map(|a| a.name.as_str())
+        list.iter()
+            .min_by_key(|a| (!a.short, !a.preferred, a.id))
+            .map(|a| a.name.as_str())
     }
 }
 
@@ -252,7 +279,8 @@ pub fn contains_words(haystack: &str, needle: &str) -> bool {
     let before_ok = |c: Option<char>| matches!(c, None | Some(' ' | '-' | '\'' | '’' | '('));
     let after_ok = |c: Option<char>| matches!(c, None | Some(' ' | '-' | '\'' | '’' | ')' | ','));
     haystack.match_indices(needle).any(|(i, m)| {
-        before_ok(haystack[..i].chars().next_back()) && after_ok(haystack[i + m.len()..].chars().next())
+        before_ok(haystack[..i].chars().next_back())
+            && after_ok(haystack[i + m.len()..].chars().next())
     })
 }
 
@@ -269,9 +297,14 @@ impl Strings {
             return Ok(r);
         }
         if s.len() > MAX_STRING_LEN {
-            return Err(format!("name longer than {} bytes: '{}…'", MAX_STRING_LEN, s.chars().take(40).collect::<String>()));
+            return Err(format!(
+                "name longer than {} bytes: '{}…'",
+                MAX_STRING_LEN,
+                s.chars().take(40).collect::<String>()
+            ));
         }
-        let r = u32::try_from(self.bytes.len()).map_err(|_| "string table exceeds 4 GiB".to_string())?;
+        let r = u32::try_from(self.bytes.len())
+            .map_err(|_| "string table exceeds 4 GiB".to_string())?;
         let mut len = s.len();
         loop {
             let byte = (len & 0x7f) as u8;
@@ -306,7 +339,13 @@ fn cell_of(lat: i32, lon: i32) -> usize {
 /// Builds the gazetteer from the dumps in `dir`; `date` (YYYY-MM-DD) is the dump date.
 pub fn build(dir: &Path, date: &str) -> Result<(Vec<u8>, Stats), String> {
     let valid_date = date.len() == 10
-        && date.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
+        && date.bytes().enumerate().all(|(i, b)| {
+            if i == 4 || i == 7 {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        });
     if !valid_date {
         return Err(format!("invalid date '{}', expected YYYY-MM-DD", date));
     }
@@ -318,10 +357,26 @@ pub fn build(dir: &Path, date: &str) -> Result<(Vec<u8>, Stats), String> {
         return Err("too many countries or admin1 divisions for a u16 index".to_string());
     }
 
-    let country_index: HashMap<&str, usize> = countries.iter().enumerate().map(|(i, c)| (c.code.as_str(), i)).collect();
-    let admin1_index: HashMap<&str, usize> = admin1.iter().enumerate().map(|(i, a)| (a.key.as_str(), i)).collect();
-    let admin2_index: HashMap<&str, usize> = admin2.iter().enumerate().map(|(i, a)| (a.key.as_str(), i)).collect();
-    let lang_of = |code: &str| country_index.get(code).and_then(|&i| countries[i].lang.as_deref());
+    let country_index: HashMap<&str, usize> = countries
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (c.code.as_str(), i))
+        .collect();
+    let admin1_index: HashMap<&str, usize> = admin1
+        .iter()
+        .enumerate()
+        .map(|(i, a)| (a.key.as_str(), i))
+        .collect();
+    let admin2_index: HashMap<&str, usize> = admin2
+        .iter()
+        .enumerate()
+        .map(|(i, a)| (a.key.as_str(), i))
+        .collect();
+    let lang_of = |code: &str| {
+        country_index
+            .get(code)
+            .and_then(|&i| countries[i].lang.as_deref())
+    };
 
     let mut ids: HashSet<u64> = cities.iter().map(|c| c.geonameid).collect();
     ids.extend(countries.iter().filter_map(|c| c.geonameid));
@@ -343,7 +398,11 @@ pub fn build(dir: &Path, date: &str) -> Result<(Vec<u8>, Stats), String> {
     for c in &countries {
         out.extend_from_slice(c.code.as_bytes());
         out.extend_from_slice(&strings.opt(Some(&c.name))?.to_le_bytes());
-        out.extend_from_slice(&strings.opt(names.country(c.geonameid, c.lang.as_deref()))?.to_le_bytes());
+        out.extend_from_slice(
+            &strings
+                .opt(names.country(c.geonameid, c.lang.as_deref()))?
+                .to_le_bytes(),
+        );
         out.extend_from_slice(&strings.opt(c.lang.as_deref())?.to_le_bytes());
     }
     for a in &admin1 {
@@ -369,9 +428,14 @@ pub fn build(dir: &Path, date: &str) -> Result<(Vec<u8>, Stats), String> {
     out.extend_from_slice(&start.to_le_bytes());
     for c in &cities {
         let lang = lang_of(&c.country);
-        let en = names.place(Some(c.geonameid), Some("en")).unwrap_or(&c.name);
+        let en = names
+            .place(Some(c.geonameid), Some("en"))
+            .unwrap_or(&c.name);
         let local = names.place(Some(c.geonameid), lang).unwrap_or(&c.name);
-        let country = country_index.get(c.country.as_str()).map(|&i| i as u16).unwrap_or(NONE_U16);
+        let country = country_index
+            .get(c.country.as_str())
+            .map(|&i| i as u16)
+            .unwrap_or(NONE_U16);
         let a1 = admin1_index
             .get(format!("{}.{}", c.country, c.admin1).as_str())
             .map(|&i| i as u16)
@@ -392,7 +456,8 @@ pub fn build(dir: &Path, date: &str) -> Result<(Vec<u8>, Stats), String> {
         out.extend_from_slice(&a1.to_le_bytes());
         out.extend_from_slice(&a2.to_le_bytes());
     }
-    let strings_len = u32::try_from(strings.bytes.len()).map_err(|_| "string table too large".to_string())?;
+    let strings_len =
+        u32::try_from(strings.bytes.len()).map_err(|_| "string table too large".to_string())?;
     out.extend_from_slice(&strings.bytes);
 
     let header = &mut out[..HEADER_LEN];

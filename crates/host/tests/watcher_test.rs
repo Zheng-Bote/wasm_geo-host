@@ -1,7 +1,10 @@
 mod common;
 
 use chrono::{TimeZone, Utc};
-use flagme_host::{AppConfig, DirectoryWatcher, IngestOutcome, MediaOrganizer, Pipeline, PluginRuntime, Storage, WatcherConfig, process_single_file};
+use flagme_host::{
+    process_single_file, AppConfig, DirectoryWatcher, IngestOutcome, MediaOrganizer, Pipeline,
+    PluginRuntime, Storage, WatcherConfig,
+};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,7 +22,8 @@ fn create_test_pipeline(config: AppConfig, storage: Arc<Storage>) -> Pipeline {
 fn test_directory_watcher_ac1_lifecycle() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
-        let temp_dir = std::env::temp_dir().join(format!("test_watcher_ac1_{}", std::process::id()));
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_watcher_ac1_{}", std::process::id()));
         fs::create_dir_all(&temp_dir).expect("Failed to create temp watch dir");
 
         let db_path = temp_dir.join("media.db");
@@ -40,7 +44,10 @@ fn test_directory_watcher_ac1_lifecycle() {
         };
 
         let watcher = Arc::new(DirectoryWatcher::new(watcher_config, pipeline, storage));
-        assert!(watcher.is_running(), "Watcher should be initialized in running state");
+        assert!(
+            watcher.is_running(),
+            "Watcher should be initialized in running state"
+        );
 
         let watcher_clone = watcher.clone();
         let handle = tokio::spawn(async move {
@@ -52,7 +59,10 @@ fn test_directory_watcher_ac1_lifecycle() {
 
         // Stop watcher gracefully
         watcher.stop();
-        assert!(!watcher.is_running(), "Watcher should transition to stopped state");
+        assert!(
+            !watcher.is_running(),
+            "Watcher should transition to stopped state"
+        );
 
         let _ = handle.await;
         let _ = fs::remove_dir_all(&temp_dir);
@@ -64,7 +74,8 @@ fn test_directory_watcher_ac1_lifecycle() {
 fn test_directory_watcher_ac2_concurrent_worker_pipeline_execution() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
-        let temp_dir = std::env::temp_dir().join(format!("test_watcher_ac2_{}", std::process::id()));
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_watcher_ac2_{}", std::process::id()));
         fs::create_dir_all(&temp_dir).expect("Failed to create temp dir");
 
         let db_path = temp_dir.join("media.db");
@@ -105,7 +116,11 @@ fn test_directory_watcher_ac2_concurrent_worker_pipeline_execution() {
 
         for h in handles {
             let res = h.await.unwrap().expect("Processing should succeed");
-            assert!(matches!(res, IngestOutcome::Processed(_)), "Document should be produced and persisted: {:?}", res);
+            assert!(
+                matches!(res, IngestOutcome::Processed(_)),
+                "Document should be produced and persisted: {:?}",
+                res
+            );
         }
 
         let _ = fs::remove_dir_all(&temp_dir);
@@ -117,7 +132,8 @@ fn test_directory_watcher_ac2_concurrent_worker_pipeline_execution() {
 fn test_directory_watcher_ac3_duplicate_detection_skips_ingestion() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
-        let temp_dir = std::env::temp_dir().join(format!("test_watcher_ac3_{}", std::process::id()));
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_watcher_ac3_{}", std::process::id()));
         fs::create_dir_all(&temp_dir).expect("Failed to create temp dir");
 
         let db_path = temp_dir.join("media.db");
@@ -153,7 +169,9 @@ fn test_directory_watcher_ac3_duplicate_detection_skips_ingestion() {
             .await
             .expect("Second ingest should run without error");
         match second_result {
-            IngestOutcome::AlreadyIngested { id } => assert_eq!(id, first.id, "duplicate names the stored document"),
+            IngestOutcome::AlreadyIngested { id } => {
+                assert_eq!(id, first.id, "duplicate names the stored document")
+            }
             other => panic!("Duplicate file ingestion should be skipped: {:?}", other),
         }
 
@@ -192,9 +210,11 @@ fn test_directory_watcher_ac4_target_organization_directory_hierarchy() {
         resolution_source: "exif".to_string(),
     });
 
-    let mut loc = LocationInfo::default();
-    loc.country = Some("Germany".to_string());
-    loc.city = Some("Berlin".to_string());
+    let loc = LocationInfo {
+        country: Some("Germany".to_string()),
+        city: Some("Berlin".to_string()),
+        ..Default::default()
+    };
     doc.location = Some(loc);
 
     // Test relative destination path formatting
@@ -215,7 +235,10 @@ fn test_directory_watcher_ac4_target_organization_directory_hierarchy() {
     .expect("Organization copy failed");
 
     assert!(organized_copy.exists(), "Organized copy must exist");
-    assert!(sample_file.exists(), "Source file should remain when copy_only is true");
+    assert!(
+        sample_file.exists(),
+        "Source file should remain when copy_only is true"
+    );
     assert_eq!(
         organized_copy,
         library_dir.join("2026/11/Germany/Berlin/vacation.jpg")
@@ -242,12 +265,23 @@ fn test_directory_watcher_ac4_target_organization_directory_hierarchy() {
 #[test]
 fn test_ac5_cli_watch_subcommand_arguments() {
     let output = std::process::Command::new("cargo")
-        .args(["run", "-p", "flagme-host", "--bin", "flagme-host", "--", "watch"])
+        .args([
+            "run",
+            "-p",
+            "flagme-host",
+            "--bin",
+            "flagme-host",
+            "--",
+            "watch",
+        ])
         .output()
         .expect("Failed to execute flagme-host binary");
 
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success(), "Calling watch without arguments should fail");
+    assert!(
+        !output.status.success(),
+        "Calling watch without arguments should fail"
+    );
     assert!(
         stderr.contains("Usage: flagme-host watch <DIR>"),
         "Usage instruction must mention watch <DIR>"

@@ -41,6 +41,12 @@ pub struct DuplicatePlugin {
     settings: SettingsCache<DuplicateSettings>,
 }
 
+impl Default for DuplicatePlugin {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl DuplicatePlugin {
     pub fn new() -> Self {
         Self::with_settings(DuplicateSettings::default())
@@ -129,7 +135,10 @@ impl Plugin for DuplicatePlugin {
                 Err(e) => {
                     ctx.capabilities.log(
                         "warn",
-                        &format!("duplicate: cannot read working image '{}': {}; using the original", source, e),
+                        &format!(
+                            "duplicate: cannot read working image '{}': {}; using the original",
+                            source, e
+                        ),
                     );
                     None
                 }

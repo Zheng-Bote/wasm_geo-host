@@ -69,7 +69,13 @@ impl<'a> SettingsReader<'a> {
     }
 
     /// Emits the standard "not supported yet" warning.
-    pub fn warn_unsupported(&self, key: &str, value: &str, supported: &[&str], default: &dyn Display) {
+    pub fn warn_unsupported(
+        &self,
+        key: &str,
+        value: &str,
+        supported: &[&str],
+        default: &dyn Display,
+    ) {
         self.warn(format!(
             "'{}' for '{}' is not supported yet (supported: {}), using default '{}'",
             value,
@@ -98,7 +104,10 @@ impl<'a> SettingsReader<'a> {
         for a in aliases {
             self.seen.insert((*a).to_string());
         }
-        let canonical = self.map.get(key).map(|v| (key.to_string(), v.trim().to_string()));
+        let canonical = self
+            .map
+            .get(key)
+            .map(|v| (key.to_string(), v.trim().to_string()));
         let present_aliases: Vec<&str> = aliases
             .iter()
             .copied()
@@ -112,7 +121,11 @@ impl<'a> SettingsReader<'a> {
                 Some(found)
             }
             None => present_aliases.first().map(|a| {
-                let v = self.map.get(*a).map(|v| v.trim().to_string()).unwrap_or_default();
+                let v = self
+                    .map
+                    .get(*a)
+                    .map(|v| v.trim().to_string())
+                    .unwrap_or_default();
                 ((*a).to_string(), v)
             }),
         }
@@ -131,12 +144,23 @@ impl<'a> SettingsReader<'a> {
         }
     }
 
-    pub fn u32(&mut self, key: &str, aliases: &[&str], range: RangeInclusive<u32>, default: u32) -> u32 {
+    pub fn u32(
+        &mut self,
+        key: &str,
+        aliases: &[&str],
+        range: RangeInclusive<u32>,
+        default: u32,
+    ) -> u32 {
         self.opt_u32(key, aliases, range).unwrap_or(default)
     }
 
     /// Like [`Self::u32`], but without a default: missing or invalid values yield `None`.
-    pub fn opt_u32(&mut self, key: &str, aliases: &[&str], range: RangeInclusive<u32>) -> Option<u32> {
+    pub fn opt_u32(
+        &mut self,
+        key: &str,
+        aliases: &[&str],
+        range: RangeInclusive<u32>,
+    ) -> Option<u32> {
         let (k, v) = self.lookup(key, aliases)?;
         match v.parse::<i64>() {
             Ok(n) => Some(self.clamp_u32(&k, &v, n, &range)),
@@ -165,7 +189,13 @@ impl<'a> SettingsReader<'a> {
         clamped as u32
     }
 
-    pub fn f32(&mut self, key: &str, aliases: &[&str], range: RangeInclusive<f32>, default: f32) -> f32 {
+    pub fn f32(
+        &mut self,
+        key: &str,
+        aliases: &[&str],
+        range: RangeInclusive<f32>,
+        default: f32,
+    ) -> f32 {
         let Some((k, v)) = self.lookup(key, aliases) else {
             return default;
         };
@@ -225,7 +255,10 @@ impl<'a> SettingsReader<'a> {
             return Some(t);
         }
         let default_name = choice_name(options, default);
-        let supported: Vec<&str> = options.iter().filter_map(|(names, _)| names.first().copied()).collect();
+        let supported: Vec<&str> = options
+            .iter()
+            .filter_map(|(names, _)| names.first().copied())
+            .collect();
         if unsupported.iter().any(|u| u.eq_ignore_ascii_case(&v)) {
             self.warn_unsupported(&k, &v, &supported, &default_name);
         } else {
@@ -268,7 +301,10 @@ impl<'a> SettingsReader<'a> {
         let Some((k, v)) = self.lookup(key, &[]) else {
             return default.to_vec();
         };
-        let supported: Vec<&str> = options.iter().filter_map(|(names, _)| names.first().copied()).collect();
+        let supported: Vec<&str> = options
+            .iter()
+            .filter_map(|(names, _)| names.first().copied())
+            .collect();
         let default_names: Vec<String> = default.iter().map(|d| choice_name(options, *d)).collect();
         let mut out: Vec<T> = Vec::new();
         for part in v.split(',').map(str::trim).filter(|p| !p.is_empty()) {
@@ -279,13 +315,23 @@ impl<'a> SettingsReader<'a> {
                     }
                 }
                 None => {
-                    self.warn_invalid(&k, &v, &format!("list of {}", supported.join("|")), &default_names.join(","));
+                    self.warn_invalid(
+                        &k,
+                        &v,
+                        &format!("list of {}", supported.join("|")),
+                        &default_names.join(","),
+                    );
                     return default.to_vec();
                 }
             }
         }
         if out.is_empty() {
-            self.warn_invalid(&k, &v, &format!("list of {}", supported.join("|")), &default_names.join(","));
+            self.warn_invalid(
+                &k,
+                &v,
+                &format!("list of {}", supported.join("|")),
+                &default_names.join(","),
+            );
             return default.to_vec();
         }
         out
@@ -352,7 +398,11 @@ impl<'a> SettingsReader<'a> {
 
     /// Warns once for every key in the map that no read call has consumed.
     pub fn finish(self) {
-        let mut unknown: Vec<&String> = self.map.keys().filter(|k| !self.seen.contains(*k)).collect();
+        let mut unknown: Vec<&String> = self
+            .map
+            .keys()
+            .filter(|k| !self.seen.contains(*k))
+            .collect();
         unknown.sort();
         for k in unknown {
             self.warn(format!("unknown key '{}' ignored", k));
@@ -377,7 +427,11 @@ fn choice_name<T: Copy + PartialEq>(options: &[(&[&str], T)], value: T) -> Strin
 }
 
 fn join_display(values: &[u32]) -> String {
-    values.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(",")
+    values
+        .iter()
+        .map(|v| v.to_string())
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 /// Typed settings of one plugin.
@@ -390,7 +444,11 @@ pub trait PluginSettings: Sized + Clone + Send + Sync {
     fn from_reader(base: &Self, reader: &mut SettingsReader<'_>) -> Self;
 
     /// Parses `map` on top of `base` and reports unknown keys.
-    fn parse(base: &Self, map: &HashMap<String, String>, capabilities: &dyn HostCapabilities) -> Self {
+    fn parse(
+        base: &Self,
+        map: &HashMap<String, String>,
+        capabilities: &dyn HostCapabilities,
+    ) -> Self {
         let mut reader = SettingsReader::from_parts(Self::PLUGIN, map, capabilities);
         let parsed = Self::from_reader(base, &mut reader);
         reader.finish();
@@ -398,10 +456,14 @@ pub trait PluginSettings: Sized + Clone + Send + Sync {
     }
 }
 
+/// The cached state of [`SettingsCache`]: the settings map that produced the parsed value,
+/// together with the parsed value itself.
+type Cached<T> = (HashMap<String, String>, Arc<T>);
+
 /// Caches the parsed settings per distinct settings map.
 pub struct SettingsCache<T: PluginSettings> {
     base: T,
-    inner: Mutex<Option<(HashMap<String, String>, Arc<T>)>>,
+    inner: Mutex<Option<Cached<T>>>,
 }
 
 impl<T: PluginSettings> SettingsCache<T> {
@@ -428,7 +490,11 @@ impl<T: PluginSettings> SettingsCache<T> {
                 return parsed.clone();
             }
         }
-        let parsed = Arc::new(T::parse(&self.base, &ctx.settings, ctx.capabilities.as_ref()));
+        let parsed = Arc::new(T::parse(
+            &self.base,
+            &ctx.settings,
+            ctx.capabilities.as_ref(),
+        ));
         *guard = Some((ctx.settings.clone(), parsed.clone()));
         parsed
     }

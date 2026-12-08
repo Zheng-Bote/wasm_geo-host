@@ -7,8 +7,8 @@ pub mod detect;
 use convert::{decode_oriented, encode_jpeg, jpeg_header, jpeg_is_complete, pixel_count};
 use detect::SourceFormat;
 use flagme_sdk::{
-    Plugin, PluginContext, PluginResult, PluginSettings, SettingsCache, SettingsReader, UnifiedDocument,
-    WorkingImage,
+    Plugin, PluginContext, PluginResult, PluginSettings, SettingsCache, SettingsReader,
+    UnifiedDocument, WorkingImage,
 };
 use image::metadata::Orientation;
 use sha2::{Digest, Sha256};
@@ -23,7 +23,11 @@ pub struct ImageConvertSettings {
 
 impl Default for ImageConvertSettings {
     fn default() -> Self {
-        Self { output_dir: "cache/working".to_string(), quality: 95, max_pixels: 50_000_000 }
+        Self {
+            output_dir: "cache/working".to_string(),
+            quality: 95,
+            max_pixels: 50_000_000,
+        }
     }
 }
 
@@ -57,21 +61,29 @@ impl ImageConvertPlugin {
     }
 
     pub fn with_settings(settings: ImageConvertSettings) -> Self {
-        Self { settings: SettingsCache::new(settings) }
+        Self {
+            settings: SettingsCache::new(settings),
+        }
     }
 
     /// Determines the working image, writing it if needed; `Err` is the reason for the warning.
     fn working_image(&self, path: &str, ctx: &PluginContext) -> Result<WorkingImage, String> {
         let settings = self.settings.get_or_parse(ctx);
-        let bytes = ctx.capabilities.fs_read(path).map_err(|e| format!("cannot read: {}", e))?;
+        let bytes = ctx
+            .capabilities
+            .fs_read(path)
+            .map_err(|e| format!("cannot read: {}", e))?;
         let fmt = SourceFormat::sniff(&bytes).ok_or_else(|| {
-            "unsupported format (supported: JPEG, PNG, TIFF, BMP, WebP, HEIC/HEIF, AVIF)".to_string()
+            "unsupported format (supported: JPEG, PNG, TIFF, BMP, WebP, HEIC/HEIF, AVIF)"
+                .to_string()
         })?;
 
         if fmt == SourceFormat::Jpeg {
             // The JPEG decoder fills missing scan data with grey instead of failing.
             if !jpeg_is_complete(&bytes) {
-                return Err("truncated JPEG (no end-of-image marker after the scan data)".to_string());
+                return Err(
+                    "truncated JPEG (no end-of-image marker after the scan data)".to_string(),
+                );
             }
             let ((width, height), orientation) = jpeg_header(&bytes)?;
             if orientation == Orientation::NoTransforms {
@@ -87,10 +99,17 @@ impl ImageConvertPlugin {
 
         let pixels = pixel_count(&bytes, fmt)?;
         if pixels > settings.max_pixels as u64 {
-            return Err(format!("{} pixels exceed max_pixels {}", pixels, settings.max_pixels));
+            return Err(format!(
+                "{} pixels exceed max_pixels {}",
+                pixels, settings.max_pixels
+            ));
         }
 
-        let out_path = format!("{}/{}", settings.output_dir.trim_end_matches('/'), working_file_name(&bytes));
+        let out_path = format!(
+            "{}/{}",
+            settings.output_dir.trim_end_matches('/'),
+            working_file_name(&bytes)
+        );
         if let Ok(existing) = ctx.capabilities.fs_read(&out_path) {
             if jpeg_is_complete(&existing) {
                 if let Ok(((width, height), _)) = jpeg_header(&existing) {
@@ -135,13 +154,20 @@ impl Plugin for ImageConvertPlugin {
         env!("CARGO_PKG_VERSION")
     }
 
-    fn process(&self, mut doc: UnifiedDocument, ctx: &PluginContext) -> PluginResult<UnifiedDocument> {
+    fn process(
+        &self,
+        mut doc: UnifiedDocument,
+        ctx: &PluginContext,
+    ) -> PluginResult<UnifiedDocument> {
         match self.working_image(&doc.file.path, ctx) {
             Ok(working) => doc.working_image = Some(working),
             Err(reason) => {
                 ctx.capabilities.log(
                     "warn",
-                    &format!("image-convert: '{}': {}; no working image", doc.file.path, reason),
+                    &format!(
+                        "image-convert: '{}': {}; no working image",
+                        doc.file.path, reason
+                    ),
                 );
                 doc.working_image = None;
             }

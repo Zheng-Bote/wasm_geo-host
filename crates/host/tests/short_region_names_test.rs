@@ -18,11 +18,21 @@ fn resolve(lat: f64, lon: f64) -> LocationInfo {
             sha256: None,
         },
     );
-    d.location = Some(LocationInfo { latitude: Some(lat), longitude: Some(lon), ..LocationInfo::default() });
-    let settings: HashMap<String, String> =
-        [("online_lookup", "off"), ("offline_cache", "off")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    d.location = Some(LocationInfo {
+        latitude: Some(lat),
+        longitude: Some(lon),
+        ..LocationInfo::default()
+    });
+    let settings: HashMap<String, String> = [("online_lookup", "off"), ("offline_cache", "off")]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
     let ctx = PluginContext::with_settings(Arc::new(common::LogCaps::default()), settings);
-    ReverseGeoPlugin::new().process(d, &ctx).unwrap().location.unwrap()
+    ReverseGeoPlugin::new()
+        .process(d, &ctx)
+        .unwrap()
+        .location
+        .unwrap()
 }
 
 fn regions(l: &LocationInfo) -> (Option<&str>, Option<&str>) {
@@ -41,23 +51,44 @@ fn test_ac1_short_region_names() {
         (48.8566, 2.3522, "Île-de-France", "Île-de-France"),
         (50.0875, 14.4213, "Prague", "Praha"),
     ] {
-        assert_eq!(regions(&resolve(lat, lon)), (Some(en), Some(local)), "{} {}", lat, lon);
+        assert_eq!(
+            regions(&resolve(lat, lon)),
+            (Some(en), Some(local)),
+            "{} {}",
+            lat,
+            lon
+        );
     }
 }
 
 // short-region-names AC-2: without a matching short form the base name stays — Berlin State of Berlin / Berlin, Mainz Rhineland-Palatinate / Rheinland-Pfalz, Bavaria / Bayern
 #[test]
 fn test_ac2_base_name_without_matching_short_form() {
-    assert_eq!(regions(&resolve(52.5200, 13.4050)), (Some("State of Berlin"), Some("Berlin")));
-    assert_eq!(regions(&resolve(49.9929, 8.2473)), (Some("Rhineland-Palatinate"), Some("Rheinland-Pfalz")));
-    assert_eq!(regions(&resolve(48.4706, 11.9381)), (Some("Bavaria"), Some("Bayern")));
+    assert_eq!(
+        regions(&resolve(52.5200, 13.4050)),
+        (Some("State of Berlin"), Some("Berlin"))
+    );
+    assert_eq!(
+        regions(&resolve(49.9929, 8.2473)),
+        (Some("Rhineland-Palatinate"), Some("Rheinland-Pfalz"))
+    );
+    assert_eq!(
+        regions(&resolve(48.4706, 11.9381)),
+        (Some("Bavaria"), Some("Bayern"))
+    );
 }
 
 // short-region-names AC-3: counties are unchanged — Brighton has Brighton and Hove, Munich Upper Bavaria
 #[test]
 fn test_ac3_counties_unchanged() {
-    assert_eq!(resolve(50.8225, -0.1372).county.as_deref(), Some("Brighton and Hove"));
-    assert_eq!(resolve(48.1374, 11.5755).county.as_deref(), Some("Upper Bavaria"));
+    assert_eq!(
+        resolve(50.8225, -0.1372).county.as_deref(),
+        Some("Brighton and Hove")
+    );
+    assert_eq!(
+        resolve(48.1374, 11.5755).county.as_deref(),
+        Some("Upper Bavaria")
+    );
 }
 
 // short-region-names AC-5: places.bin is regenerated with format version 1 and the data date 2026-11-27 and stays within 8 MiB
@@ -65,7 +96,11 @@ fn test_ac3_counties_unchanged() {
 fn test_ac5_regenerated_data() {
     assert_eq!(u16::from_le_bytes([PLACES[4], PLACES[5]]), FORMAT_VERSION);
     assert_eq!(FORMAT_VERSION, 1);
-    let meta = Gazetteer::parse(PLACES).unwrap().meta().unwrap().to_string();
+    let meta = Gazetteer::parse(PLACES)
+        .unwrap()
+        .meta()
+        .unwrap()
+        .to_string();
     assert!(meta.contains("dumps of 2026-11-27"), "{}", meta);
     assert!(PLACES.len() <= 8 * 1024 * 1024, "{}", PLACES.len());
 }
@@ -75,9 +110,18 @@ fn test_ac5_regenerated_data() {
 fn test_ac6_documentation() {
     let root = common::repo_root();
     let readme = std::fs::read_to_string(root.join("plugins/reversegeo/README.md")).unwrap();
-    for needle in ["ADR 0008", "State of Salzburg", "Salzburg", "State of Berlin", "whole word"] {
+    for needle in [
+        "ADR 0008",
+        "State of Salzburg",
+        "Salzburg",
+        "State of Berlin",
+        "whole word",
+    ] {
         assert!(readme.contains(needle), "README lacks {}", needle);
     }
     let changelog = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
-    assert!(changelog.contains("ADR 0008") && changelog.contains("#67"), "CHANGELOG lacks the change");
+    assert!(
+        changelog.contains("ADR 0008") && changelog.contains("#67"),
+        "CHANGELOG lacks the change"
+    );
 }

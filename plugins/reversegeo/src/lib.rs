@@ -62,6 +62,11 @@ pub struct ReverseGeoPlugin {
     settings: SettingsCache<ReverseGeoSettings>,
 }
 
+impl Default for ReverseGeoPlugin {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl ReverseGeoPlugin {
     pub fn new() -> Self {
@@ -179,9 +184,16 @@ impl Plugin for ReverseGeoPlugin {
         ctx: &PluginContext,
     ) -> PluginResult<UnifiedDocument> {
         let (lat, lon, alt) = match &doc.location {
-            Some(loc) if loc.latitude.is_some() && loc.longitude.is_some() => {
-                (loc.latitude.unwrap(), loc.longitude.unwrap(), loc.altitude)
-            }
+            Some(loc) => match (loc.latitude, loc.longitude) {
+                (Some(lat), Some(lon)) => (lat, lon, loc.altitude),
+                _ => {
+                    ctx.capabilities.log(
+                        "info",
+                        "No GPS coordinates in document; skipping reverse geocoding",
+                    );
+                    return Ok(doc);
+                }
+            },
             _ => {
                 ctx.capabilities.log(
                     "info",
@@ -225,7 +237,8 @@ impl Plugin for ReverseGeoPlugin {
             match self.offline_lookup(lat, lon, alt, settings.city_radius_km) {
                 Ok(found) => found,
                 Err(e) => {
-                    ctx.capabilities.log("warn", &format!("reversegeo: offline data unusable: {}", e));
+                    ctx.capabilities
+                        .log("warn", &format!("reversegeo: offline data unusable: {}", e));
                     None
                 }
             }
@@ -268,7 +281,13 @@ impl Plugin for ReverseGeoPlugin {
                 settings.nominatim_url, lat, lon, settings.accept_language
             );
             match ctx.capabilities.http_get(&url) {
-                Ok(body) => match self.parse_nominatim_response(&body, lat, lon, alt, &settings.accept_language) {
+                Ok(body) => match self.parse_nominatim_response(
+                    &body,
+                    lat,
+                    lon,
+                    alt,
+                    &settings.accept_language,
+                ) {
                     Some(geo) => geo,
                     None => {
                         unresolved("unreadable geocoder response".to_string());

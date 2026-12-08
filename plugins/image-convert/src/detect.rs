@@ -13,7 +13,9 @@ pub enum SourceFormat {
 }
 
 /// HEIF brands of HEVC-coded still images and sequences.
-const HEIC_BRANDS: [&[u8; 4]; 7] = [b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1"];
+const HEIC_BRANDS: [&[u8; 4]; 7] = [
+    b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1",
+];
 /// Brands of AV1-coded HEIF files.
 const AVIF_BRANDS: [&[u8; 4]; 2] = [b"avif", b"avis"];
 
@@ -26,7 +28,9 @@ impl SourceFormat {
         if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
             return Some(Self::Png);
         }
-        if bytes.starts_with(&[0x49, 0x49, 0x2A, 0x00]) || bytes.starts_with(&[0x4D, 0x4D, 0x00, 0x2A]) {
+        if bytes.starts_with(&[0x49, 0x49, 0x2A, 0x00])
+            || bytes.starts_with(&[0x4D, 0x4D, 0x00, 0x2A])
+        {
             return Some(Self::Tiff);
         }
         if bytes.starts_with(b"BM") && bytes.len() >= 26 {
@@ -49,11 +53,18 @@ impl SourceFormat {
         }
         // Major brand at 8..12, minor version at 12..16, compatible brands from 16.
         let mut brands = vec![&bytes[8..12]];
-        brands.extend(bytes[16..size].chunks_exact(4));
-        if brands.iter().any(|b| AVIF_BRANDS.iter().any(|a| *b == &a[..])) {
+        let (chunks, _remainder) = bytes[16..size].as_chunks::<4>();
+        brands.extend(chunks.iter().map(|c| &c[..]));
+        if brands
+            .iter()
+            .any(|b| AVIF_BRANDS.iter().any(|a| *b == &a[..]))
+        {
             return Some(Self::Avif);
         }
-        if brands.iter().any(|b| HEIC_BRANDS.iter().any(|h| *b == &h[..])) {
+        if brands
+            .iter()
+            .any(|b| HEIC_BRANDS.iter().any(|h| *b == &h[..]))
+        {
             return Some(Self::Heic);
         }
         None
