@@ -4,3 +4,7 @@
 cache/
 .DS_Store
 dist/
+
+# Persönliche Agenten-Konfiguration
+CLAUDE.local.md
+opencode.json
