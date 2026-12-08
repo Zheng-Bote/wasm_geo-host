@@ -364,6 +364,7 @@ offen: keine weiteren Infrastrukturelemente belegt.
 | [0016](adr/0016-storage-rusqlite.md) | `Storage` nutzt SQLite im Host-Prozess über `rusqlite` (Feature `bundled`) statt der `sqlite3`-CLI; eine Verbindung je Operation, gebundene Parameter, Fremdschlüssel ausdrücklich aus, Busy-Timeout 10 s, Schema und Dateiformat unverändert; `init_schema` scheitert erkennbar. (Seit 0.9.0.) |
 | [0017](adr/0017-persistent-kv.md) | Die Capability `kv` speichert in der Tabelle `kv_store` von `media.db`; der Host trennt nach Plugin und nach Generation (SHA-256 aus Version der Komponente und Settings), löscht beim Start Einträge anderer Generationen, begrenzt Schlüssel auf 1 KiB und Werte auf 8 MiB; `flagme-host kv clear` leert den Speicher. (Seit 0.9.0.) |
 | [0018](adr/0018-rotated-face-detection.md) | `face-detection` führt YuNet nach einmaligem Skalieren in allen vier 90°-Drehungen (0°, 90°, 180°, 270°) aus, bildet alle Kandidaten zurück und führt sie per NMS (IoU 0,3, `SCORE_THRESHOLD = 0.7`) zusammen; WIT und Profile bleiben unverändert. |
+| [0019](adr/0019-rust-code-invariants-constitution.md) | Die Code-Invarianten stehen in der Verfassung (_Strikte Regeln_ 5–7): kein `.unwrap()`/`.expect()` im Produktionscode, idiomatischer Stil, vor dem Merge grüne `cargo clippy -D warnings`, `cargo test` und `cargo fmt`. `AGENTS.md` führt nur die Arbeitsweise. |
 
 # Qualitätsanforderungen {#section-quality-scenarios}
 

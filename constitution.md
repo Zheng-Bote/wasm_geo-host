@@ -25,3 +25,6 @@ Diese Verfassung enthält die systemweiten, dauerhaften Regeln des Projekts. Fea
 2. Es werden keine vereinfachten Mocks, Stubs oder Pseudocode-Fragmente im Produktionspfad akzeptiert.
 3. Jeder Test nennt sein Akzeptanzkriterium direkt darüber in der Form `// <slug> AC-<n>: <Beschreibung>`.
 4. Vor jedem Merge muss `sdd gate pre-merge` ohne Fehler durchlaufen.
+5. Produktionscode enthält keine `.unwrap()`- oder `.expect()`-Aufrufe; Fehler werden mit `?` propagiert — `anyhow` für Binaries/Apps, `thiserror` für Libraries.
+6. Idiomatischer Stil: Iteratoren statt manueller Index-Schleifen, Borrowing (`&T`/`&str`) statt unnötiger `.clone()`, explizite Typen, wenn Typinferenz die Lesbarkeit verschlechtert.
+7. Vor jedem Merge durchlaufen `cargo clippy --workspace --all-targets -- -D warnings` und `cargo test --workspace` ohne Fehler; der Code ist mit `cargo fmt --all` formatiert.

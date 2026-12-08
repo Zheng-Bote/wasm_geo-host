@@ -18,6 +18,7 @@
     "docs/adr/0015-redact-plates-from-ocr.md": "8fb9dead060f46cd647f2ec28d506b54ac77c7ec7ae7fff20acb8ff59d7cb6a5",
     "docs/adr/0016-storage-rusqlite.md": "afca8ccba916f74572a3b8d78e8ac59abba55df71ca3ccabce6e485d4e3a8a9e",
     "docs/adr/0017-persistent-kv.md": "8ce2354e1b0e6fc32cb9c3d5c6b85ab88773bc461c08d87c7af522bae912a595",
-    "docs/adr/0018-rotated-face-detection.md": "eeacd5a42c2660e9d186409febdbf13ee4693ab669f9490b61dedaed0c0577a9"
+    "docs/adr/0018-rotated-face-detection.md": "eeacd5a42c2660e9d186409febdbf13ee4693ab669f9490b61dedaed0c0577a9",
+    "docs/adr/0019-rust-code-invariants-constitution.md": "d6195677f48d062aa0103340a3d5f977645637d6c1008d4ae784cfd0df935d09"
   }
 }
