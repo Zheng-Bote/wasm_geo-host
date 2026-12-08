@@ -383,7 +383,7 @@ Note that without `--bind` the server listens on `0.0.0.0` (all network interfac
 Open your browser at `http://localhost:8080` to view the media dashboard (see [docs/screenshots.md](docs/screenshots.md) for screenshots of the map, gallery, and privacy redaction inspector).
 
 > [!CAUTION]
-> **The web dashboard (`serve`) is a developer tool**, a limited view for inspecting the pipeline results; unlike the pipeline and the plugins it is not production-ready. It has no authentication, TLS or access control: by default it listens on `0.0.0.0` (all network interfaces), which makes all photos, metadata and thumbnails reachable for everyone on the network; `--bind 127.0.0.1` restricts access to the local machine. Details: [security notes (German)](docs/security_de.md).
+> **The web dashboard (`serve`) is a developer tool**, a limited view for inspecting the pipeline results; unlike the pipeline and the plugins it is not production-ready. It has no authentication, TLS or access control: by default it listens on `0.0.0.0` (all network interfaces), which makes all photo metadata (including exact GPS in `raw_tags`) and thumbnails reachable for everyone on the network; `--bind 127.0.0.1` restricts access to the local machine. Details: [security notes (German)](docs/security_de.md).
 
 #### REST & GeoJSON Endpoints:
 - `GET /api/photos?page=1&limit=50`: Paginated list of unified media documents.

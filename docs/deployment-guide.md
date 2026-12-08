@@ -67,7 +67,7 @@ Runtime requirements on the host system: for plugins with the `http` grant, the 
 
 ## Running the web dashboard (`serve`)
 
-`flagme-host serve` starts the embedded HTTP dashboard (Axum server with a Leaflet world map, gallery view, full-text search and REST/GeoJSON API; see README §7). It has **no authentication, no TLS and no access control**: anyone who can reach the port can read all photos, metadata and thumbnails.
+`flagme-host serve` starts the embedded HTTP dashboard (Axum server with a Leaflet world map, gallery view, full-text search and REST/GeoJSON API; see README §7). It has **no authentication, no TLS and no access control**: anyone who can reach the port can read all photo metadata (including exact GPS in `raw_tags`) and thumbnails.
 
 - **Default bind address:** without `--bind` the server listens on `0.0.0.0` (the default), i.e. on all network interfaces, at port `8080` (also the default); the default address is therefore `0.0.0.0:8080`.
 - **Recommendation:** start it with `--bind 127.0.0.1` to restrict access to the local machine.
