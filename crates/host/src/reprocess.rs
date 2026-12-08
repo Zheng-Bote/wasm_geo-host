@@ -3,6 +3,7 @@
 
 use crate::pipeline::Pipeline;
 use crate::storage::Storage;
+use crate::sync::{into_inner_unpoisoned, lock_unpoisoned};
 use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -181,7 +182,7 @@ pub fn run(
                     .unwrap_or_else(|| "-".to_string());
                 let outcome = reprocess_one(&pipeline, &storage, id, config.dry_run);
                 println!("{}", outcome_line(id, &name, &outcome, config.dry_run));
-                let mut r = report.lock().unwrap();
+                let mut r = lock_unpoisoned(&report);
                 match outcome {
                     ReprocessOutcome::Processed | ReprocessOutcome::WouldProcess => {
                         r.processed += 1
@@ -193,7 +194,7 @@ pub fn run(
         }
     });
 
-    let r = report.into_inner().unwrap();
+    let r = into_inner_unpoisoned(report);
     if config.dry_run {
         println!(
             "[reprocess] {} photos: {} would be processed, {} would be skipped (dry run, nothing changed)",

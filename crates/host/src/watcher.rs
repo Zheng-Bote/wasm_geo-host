@@ -1,5 +1,6 @@
 use crate::pipeline::Pipeline;
 use crate::storage::Storage;
+use crate::sync::lock_unpoisoned;
 use chrono::Datelike;
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use sha2::{Digest, Sha256};
@@ -338,12 +339,12 @@ impl DirectoryWatcher {
             }
         }
 
-        let report = tally.lock().unwrap().report;
+        let report = lock_unpoisoned(&tally).report;
         Ok(report)
     }
 
     fn print_summary(&self, tally: &Arc<Mutex<ScanTally>>) {
-        let mut t = tally.lock().unwrap();
+        let mut t = lock_unpoisoned(tally);
         print_summary_line(&mut t, &self.config.watch_dir, self.config.once);
     }
 
@@ -520,7 +521,7 @@ fn report_result(
     if !job.initial {
         return;
     }
-    let mut t = tally.lock().unwrap();
+    let mut t = lock_unpoisoned(tally);
     match result {
         Ok(IngestOutcome::Processed(_)) => t.report.processed += 1,
         Ok(_) => t.report.already += 1,
@@ -573,7 +574,7 @@ pub async fn process_single_file(
 
     // Prevent concurrent duplicate processing of the same SHA-256 across worker threads
     {
-        let mut in_flight = in_flight_set().lock().unwrap();
+        let mut in_flight = lock_unpoisoned(in_flight_set());
         if in_flight.contains(&sha256_hex) {
             return Ok(IngestOutcome::InProgress);
         }

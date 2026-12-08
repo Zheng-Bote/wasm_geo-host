@@ -1,3 +1,4 @@
+use crate::sync::lock_unpoisoned;
 use rusqlite::{
     params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
@@ -132,7 +133,7 @@ impl Storage {
         })?;
         for row in rows {
             let (id, file_info) = row?;
-            self.photos.lock().unwrap().entry(id).or_insert(file_info);
+            lock_unpoisoned(&self.photos).entry(id).or_insert(file_info);
         }
 
         let mut stmt = conn.prepare(
@@ -149,9 +150,7 @@ impl Storage {
         })?;
         for row in rows {
             let country = row?;
-            self.countries
-                .lock()
-                .unwrap()
+            lock_unpoisoned(&self.countries)
                 .entry(country.country_code.clone())
                 .or_insert(country);
         }
@@ -183,67 +182,67 @@ impl Storage {
         })?;
         for row in rows {
             let (id, loc) = row?;
-            self.locations.lock().unwrap().entry(id).or_insert(loc);
+            lock_unpoisoned(&self.locations).entry(id).or_insert(loc);
         }
         Ok(())
     }
 
     fn cache_document_in_memory(&self, doc: &UnifiedDocument) {
-        let mut photos = self.photos.lock().unwrap();
+        let mut photos = lock_unpoisoned(&self.photos);
         photos.insert(doc.id.clone(), doc.file.clone());
 
         if let Some(meta) = &doc.metadata {
-            let mut metadata = self.metadata.lock().unwrap();
+            let mut metadata = lock_unpoisoned(&self.metadata);
             metadata.insert(doc.id.clone(), meta.clone());
         }
 
         if let Some(loc) = &doc.location {
-            let mut locations = self.locations.lock().unwrap();
+            let mut locations = lock_unpoisoned(&self.locations);
             locations.insert(doc.id.clone(), loc.clone());
         }
 
         if let Some(country) = &doc.country {
-            let mut countries = self.countries.lock().unwrap();
+            let mut countries = lock_unpoisoned(&self.countries);
             countries.insert(country.country_code.clone(), country.clone());
         }
 
         if !doc.thumbnails.is_empty() {
-            let mut thumbnails = self.thumbnails.lock().unwrap();
+            let mut thumbnails = lock_unpoisoned(&self.thumbnails);
             thumbnails.insert(doc.id.clone(), doc.thumbnails.clone());
         }
 
         if let Some(ai) = &doc.ai {
-            let mut ai_tags = self.ai_tags.lock().unwrap();
+            let mut ai_tags = lock_unpoisoned(&self.ai_tags);
             ai_tags.insert(doc.id.clone(), ai.clone());
         }
 
         if let Some(dup) = &doc.duplicate {
-            let mut duplicates = self.duplicates.lock().unwrap();
+            let mut duplicates = lock_unpoisoned(&self.duplicates);
             duplicates.insert(doc.id.clone(), dup.clone());
         }
 
         if let Some(tl) = &doc.timeline {
-            let mut timelines = self.timelines.lock().unwrap();
+            let mut timelines = lock_unpoisoned(&self.timelines);
             timelines.insert(doc.id.clone(), tl.clone());
         }
 
         if let Some(w) = &doc.weather {
-            let mut weather = self.weather.lock().unwrap();
+            let mut weather = lock_unpoisoned(&self.weather);
             weather.insert(doc.id.clone(), w.clone());
         }
 
         if let Some(o) = &doc.ocr {
-            let mut ocr = self.ocr.lock().unwrap();
+            let mut ocr = lock_unpoisoned(&self.ocr);
             ocr.insert(doc.id.clone(), o.clone());
         }
 
         if let Some(f) = &doc.faces {
-            let mut faces = self.faces.lock().unwrap();
+            let mut faces = lock_unpoisoned(&self.faces);
             faces.insert(doc.id.clone(), f.clone());
         }
 
         if let Some(p) = &doc.privacy {
-            let mut privacy = self.privacy.lock().unwrap();
+            let mut privacy = lock_unpoisoned(&self.privacy);
             privacy.insert(doc.id.clone(), p.clone());
         }
     }
@@ -296,41 +295,36 @@ impl Storage {
 
     /// Drops every in-memory entry of one photo (countries are shared and stay).
     fn remove_from_memory(&self, id: &str) {
-        self.photos.lock().unwrap().remove(id);
-        self.metadata.lock().unwrap().remove(id);
-        self.locations.lock().unwrap().remove(id);
-        self.thumbnails.lock().unwrap().remove(id);
-        self.ai_tags.lock().unwrap().remove(id);
-        self.duplicates.lock().unwrap().remove(id);
-        self.timelines.lock().unwrap().remove(id);
-        self.weather.lock().unwrap().remove(id);
-        self.ocr.lock().unwrap().remove(id);
-        self.faces.lock().unwrap().remove(id);
-        self.privacy.lock().unwrap().remove(id);
+        lock_unpoisoned(&self.photos).remove(id);
+        lock_unpoisoned(&self.metadata).remove(id);
+        lock_unpoisoned(&self.locations).remove(id);
+        lock_unpoisoned(&self.thumbnails).remove(id);
+        lock_unpoisoned(&self.ai_tags).remove(id);
+        lock_unpoisoned(&self.duplicates).remove(id);
+        lock_unpoisoned(&self.timelines).remove(id);
+        lock_unpoisoned(&self.weather).remove(id);
+        lock_unpoisoned(&self.ocr).remove(id);
+        lock_unpoisoned(&self.faces).remove(id);
+        lock_unpoisoned(&self.privacy).remove(id);
     }
 
     /// IDs of all stored documents, sorted.
     pub fn document_ids(&self) -> Vec<String> {
         self.load_existing_from_disk();
-        let mut ids: Vec<String> = self.photos.lock().unwrap().keys().cloned().collect();
+        let mut ids: Vec<String> = lock_unpoisoned(&self.photos).keys().cloned().collect();
         ids.sort();
         ids
     }
 
     /// Files that stored documents reference as display images: thumbnail files and redacted images.
     pub fn referenced_files(&self) -> std::collections::HashSet<String> {
-        let mut files: std::collections::HashSet<String> = self
-            .thumbnails
-            .lock()
-            .unwrap()
+        let mut files: std::collections::HashSet<String> = lock_unpoisoned(&self.thumbnails)
             .values()
             .flatten()
             .map(|t| t.path.clone())
             .collect();
         files.extend(
-            self.privacy
-                .lock()
-                .unwrap()
+            lock_unpoisoned(&self.privacy)
                 .values()
                 .filter_map(|p| p.redacted_image_path.clone()),
         );
@@ -722,35 +716,32 @@ fn write_document(tx: &Transaction, doc: &UnifiedDocument) -> rusqlite::Result<(
 impl Storage {
     pub fn get_document(&self, id: &str) -> Option<UnifiedDocument> {
         // Reload from disk if not yet in memory
-        let has_in_memory = { self.photos.lock().unwrap().contains_key(id) };
+        let has_in_memory = { lock_unpoisoned(&self.photos).contains_key(id) };
         if !has_in_memory {
             self.load_existing_from_disk();
         }
 
-        let photos = self.photos.lock().unwrap();
+        let photos = lock_unpoisoned(&self.photos);
         let file = photos.get(id)?.clone();
         drop(photos);
 
-        let metadata = self.metadata.lock().unwrap().get(id).cloned();
-        let location = self.locations.lock().unwrap().get(id).cloned();
-        let thumbnails = self
-            .thumbnails
-            .lock()
-            .unwrap()
+        let metadata = lock_unpoisoned(&self.metadata).get(id).cloned();
+        let location = lock_unpoisoned(&self.locations).get(id).cloned();
+        let thumbnails = lock_unpoisoned(&self.thumbnails)
             .get(id)
             .cloned()
             .unwrap_or_default();
-        let ai = self.ai_tags.lock().unwrap().get(id).cloned();
-        let duplicate = self.duplicates.lock().unwrap().get(id).cloned();
-        let timeline = self.timelines.lock().unwrap().get(id).cloned();
-        let weather = self.weather.lock().unwrap().get(id).cloned();
-        let ocr = self.ocr.lock().unwrap().get(id).cloned();
-        let faces = self.faces.lock().unwrap().get(id).cloned();
-        let privacy = self.privacy.lock().unwrap().get(id).cloned();
+        let ai = lock_unpoisoned(&self.ai_tags).get(id).cloned();
+        let duplicate = lock_unpoisoned(&self.duplicates).get(id).cloned();
+        let timeline = lock_unpoisoned(&self.timelines).get(id).cloned();
+        let weather = lock_unpoisoned(&self.weather).get(id).cloned();
+        let ocr = lock_unpoisoned(&self.ocr).get(id).cloned();
+        let faces = lock_unpoisoned(&self.faces).get(id).cloned();
+        let privacy = lock_unpoisoned(&self.privacy).get(id).cloned();
 
         let country = if let Some(loc) = &location {
             if let Some(code) = &loc.country_code {
-                self.countries.lock().unwrap().get(code).cloned()
+                lock_unpoisoned(&self.countries).get(code).cloned()
             } else {
                 None
             }
@@ -783,7 +774,7 @@ impl Storage {
         self.load_existing_from_disk();
 
         let ids: Vec<String> = {
-            let photos = self.photos.lock().unwrap();
+            let photos = lock_unpoisoned(&self.photos);
             let mut list: Vec<String> = photos.keys().cloned().collect();
             list.sort();
             list
@@ -815,7 +806,7 @@ impl Storage {
 
         // Check in-memory photos cache first
         {
-            let photos = self.photos.lock().unwrap();
+            let photos = lock_unpoisoned(&self.photos);
             if let Some((id, _)) = photos
                 .iter()
                 .find(|(_, file)| file.sha256.as_deref() == Some(sha256_hash))

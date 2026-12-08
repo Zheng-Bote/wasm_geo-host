@@ -184,9 +184,16 @@ impl Plugin for ReverseGeoPlugin {
         ctx: &PluginContext,
     ) -> PluginResult<UnifiedDocument> {
         let (lat, lon, alt) = match &doc.location {
-            Some(loc) if loc.latitude.is_some() && loc.longitude.is_some() => {
-                (loc.latitude.unwrap(), loc.longitude.unwrap(), loc.altitude)
-            }
+            Some(loc) => match (loc.latitude, loc.longitude) {
+                (Some(lat), Some(lon)) => (lat, lon, loc.altitude),
+                _ => {
+                    ctx.capabilities.log(
+                        "info",
+                        "No GPS coordinates in document; skipping reverse geocoding",
+                    );
+                    return Ok(doc);
+                }
+            },
             _ => {
                 ctx.capabilities.log(
                     "info",

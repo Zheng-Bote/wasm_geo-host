@@ -40,7 +40,8 @@ pub fn pixel_count(bytes: &[u8], fmt: SourceFormat) -> Result<u64, String> {
             (info.width, info.height)
         }
         _ => {
-            let format = image_format(fmt).expect("raster format");
+            let format =
+                image_format(fmt).ok_or_else(|| format!("no raster decoder for {:?}", fmt))?;
             ImageReader::with_format(Cursor::new(bytes), format)
                 .into_dimensions()
                 .map_err(|e| format!("cannot read {} header: {}", fmt.as_str(), e))?
@@ -113,7 +114,8 @@ pub fn decode_oriented(bytes: &[u8], fmt: SourceFormat) -> Result<Decoded, Strin
             })
         }
         _ => {
-            let format = image_format(fmt).expect("raster format");
+            let format =
+                image_format(fmt).ok_or_else(|| format!("no raster decoder for {:?}", fmt))?;
             let mut decoder = ImageReader::with_format(Cursor::new(bytes), format)
                 .into_decoder()
                 .map_err(|e| format!("cannot decode {} image: {}", fmt.as_str(), e))?;

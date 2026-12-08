@@ -7,6 +7,7 @@ pub mod reprocess;
 pub mod runtime;
 pub mod server;
 pub mod storage;
+pub mod sync;
 pub mod watcher;
 
 pub use capabilities::CapabilityManager;

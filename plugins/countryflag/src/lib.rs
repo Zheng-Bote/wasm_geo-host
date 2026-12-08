@@ -156,7 +156,16 @@ impl Plugin for CountryFlagPlugin {
     ) -> PluginResult<UnifiedDocument> {
         let _settings = self.settings.get_or_parse(ctx);
         let country_code = match &doc.location {
-            Some(loc) if loc.country_code.is_some() => loc.country_code.clone().unwrap(),
+            Some(loc) => match &loc.country_code {
+                Some(cc) => cc.clone(),
+                None => {
+                    ctx.capabilities.log(
+                        "info",
+                        "No country code present in document location; skipping country flag",
+                    );
+                    return Ok(doc);
+                }
+            },
             _ => {
                 ctx.capabilities.log(
                     "info",

@@ -149,9 +149,16 @@ impl Plugin for WeatherEnrichPlugin {
         ctx: &PluginContext,
     ) -> PluginResult<UnifiedDocument> {
         let (lat, lon) = match &doc.location {
-            Some(loc) if loc.latitude.is_some() && loc.longitude.is_some() => {
-                (loc.latitude.unwrap(), loc.longitude.unwrap())
-            }
+            Some(loc) => match (loc.latitude, loc.longitude) {
+                (Some(lat), Some(lon)) => (lat, lon),
+                _ => {
+                    ctx.capabilities.log(
+                        "info",
+                        "No GPS coordinates in document; skipping weather enrichment",
+                    );
+                    return Ok(doc);
+                }
+            },
             _ => {
                 ctx.capabilities.log(
                     "info",
