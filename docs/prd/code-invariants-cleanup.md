@@ -3,24 +3,10 @@ feature: code-invariants-cleanup
 status: active
 archive-after:
 touches:
-  - crates/host/src/lib.rs
-  - crates/host/src/sync.rs
-  - crates/host/src/storage.rs
-  - crates/host/src/watcher.rs
-  - crates/host/src/reprocess.rs
-  - crates/host/src/config.rs
-  - crates/host/tests/code_invariants_test.rs
-  - crates/sdk/src/settings.rs
-  - plugins/countryflag/src/lib.rs
-  - plugins/reversegeo/src/lib.rs
-  - plugins/weather-enrich/src/lib.rs
-  - plugins/image-convert/src/convert.rs
-  - plugins/image-convert/src/detect.rs
-  - plugins/metadata/src/lib.rs
-  - plugins/duplicate/src/lib.rs
-  - plugins/privacy-redact/src/lib.rs
-  - plugins/thumbnail/src/lib.rs
-  - plugins/timeline/src/lib.rs
+  - docs/prd/code-invariants-cleanup.md
+  - crates/**
+  - plugins/**
+  - tools/**
   - CHANGELOG.md
 ---
 
