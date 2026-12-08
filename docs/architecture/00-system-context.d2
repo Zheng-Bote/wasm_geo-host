@@ -1,0 +1,44 @@
+# 00 · System context — who uses flagme-host and which systems does it reach?
+# Sources: crates/host/src/main.rs (usage), crates/host/src/server.rs (routes),
+# crates/host/src/watcher.rs, crates/host/src/capabilities.rs (http_get, ADR 0007),
+# plugins/reversegeo, plugins/weather-enrich, docs/deployment-guide.md
+...@_classes
+
+direction: right
+
+user: User {class: actor}
+browser: Browser / API client {class: actor}
+
+system: flagme-host {
+  class: boundary
+  label: "flagme-host\n(host binary + 12 Wasm plugins)"
+}
+
+import: Import folder {
+  class: store
+  label: "Import folder\n(new photos)"
+}
+library: Target library {
+  class: store
+  label: "Target library\n(year/month/country/city)"
+}
+db: media.db {
+  class: store
+  label: "media.db\n(SQLite, FTS5)"
+}
+nominatim: Nominatim (OSM) {
+  class: external
+  label: "Nominatim (OSM)\nreverse geocoding"
+}
+openmeteo: Open-Meteo Archive {
+  class: external
+  label: "Open-Meteo Archive\nhistorical weather"
+}
+
+user -> system: runs process · stream · watch · search · similar ·\nserve · reprocess · kv clear (CLI) {class: flow}
+browser -> system: queries REST / GeoJSON, web UI (HTTP) {class: flow}
+import -> system: delivers new files (notify) {class: flow}
+system -> library: files photos by time and place {class: flow}
+system -> db: reads and writes documents {class: flow}
+system -> nominatim: falls back to for place names (HTTPS) {class: fallback}
+system -> openmeteo: fetches weather (HTTPS, http grant) {class: flow}

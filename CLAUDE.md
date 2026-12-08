@@ -5,7 +5,7 @@ Lies zuerst @AGENTS.md — Verfassung, Präzedenz und Ablauf dieses Projekts (sd
 
 Claude arbeitet hier als Chief Architect und Technical Lead. Claude verantwortet:
 
-- Architektur und ADRs (`docs/adr`), Tech Specs (`docs/design`), arc42 (`docs/arc42.md`) und Diagramme (`docs/img`),
+- Architektur und ADRs (`docs/adr`), Tech Specs (`docs/design`), arc42 (`docs/arc42.md`) und Diagramme (`docs/architecture`, ADR 0020),
 - die Konsistenz zwischen Dokumentation und Code,
 - den Inhalt von Issues und PRDs (Absicht, Anforderungen, Akzeptanzkriterien).
 

@@ -1,0 +1,58 @@
+# 03 · Pipeline flow — in which order do the plugins run, and where is the privacy gate?
+# Sources: config.yaml (pipeline), crates/host/src/config.rs (validate_privacy_order, ADR 0012),
+# plugins/image-convert (cache/working, ADR 0011), plugins/privacy-redact (redacted image),
+# crates/sdk/src/lib.rs (display_source, ADR 0012/0015), plugins/thumbnail (cache/thumbnails),
+# crates/host/src/pipeline.rs (process -> Storage::save_document)
+...@_classes
+
+direction: right
+
+ingest: "1 · Ingest" {
+  class: group
+  direction: down
+  metadata: "01 metadata\nEXIF · GPS · XMP" {class: guest}
+  image-convert: "02 image-convert\nupright working JPEG" {class: guest}
+  metadata -> image-convert {class: flow}
+}
+
+enrich: "2 · Enrich" {
+  class: group
+  grid-rows: 4
+  reversegeo: "03 reversegeo" {class: guest}
+  countryflag: "04 countryflag" {class: guest}
+  ai-tagging: "05 ai-tagging (CLIP)" {class: guest}
+  duplicate: "06 duplicate" {class: guest}
+  timeline: "07 timeline" {class: guest}
+  weather-enrich: "08 weather-enrich" {class: guest}
+  ocr-text: "09 ocr-text (PP-OCRv5)" {class: guest}
+  face-detection: "10 face-detection (YuNet)" {class: guest}
+}
+
+redact: "3 · Redact" {
+  class: group
+  direction: down
+  privacy-redact: "11 privacy-redact\nfaces · plates · GPS" {class: guest}
+  gate: "display_source?" {class: gate}
+  privacy-redact -> gate {class: flow}
+}
+
+publish: "4 · Publish" {
+  class: group
+  direction: down
+  thumbnail: "12 thumbnail\nAVIF from display_source" {class: guest}
+  none: "no thumbnails\n(fail closed)" {class: external}
+}
+
+working: "cache/working/\nunredacted working image" {class: sensitive}
+displays: "cache/thumbnails/\nthumbnails + redacted images" {class: store}
+db: "media.db\nUnifiedDocument rows · FTS5" {class: store}
+
+ingest.image-convert -> working: writes {class: flow}
+ingest -> enrich: passes UnifiedDocument {class: flow}
+working -> enrich: read by pixel plugins {class: contract}
+enrich -> redact.privacy-redact: passes boxes and text regions {class: flow}
+redact.privacy-redact -> displays: writes redacted image {class: flow}
+redact.gate -> publish.thumbnail: "redacted image, or working image if nothing to redact" {class: flow}
+redact.gate -> publish.none: "none: face or plate redaction failed" {class: fallback}
+publish.thumbnail -> displays: writes {class: flow}
+publish -> db: saves document {class: flow}

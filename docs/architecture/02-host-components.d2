@@ -1,0 +1,59 @@
+# 02 · Host components — what is inside crates/host?
+# Sources: crates/host/src/lib.rs (modules), main.rs (subcommands), pipeline.rs (run, process),
+# runtime.rs (PluginRuntime), component.rs (ComponentEngine), capabilities.rs (CapabilityManager),
+# kv.rs (KvStore, KvScope), storage.rs (Storage), watcher.rs (DirectoryWatcher),
+# reprocess.rs (run, reprocess_one), server.rs (axum routes, RustEmbed ui/), config.rs (AppConfig)
+...@_classes
+
+direction: right
+
+cli: "main.rs\nCLI (process · stream · search · similar ·\nwatch · serve · reprocess · kv clear)" {class: internal}
+config: "config.rs\nAppConfig (pipeline order check)" {class: internal}
+
+entry: Entry points {
+  class: group
+  direction: down
+  watcher: "watcher.rs\nDirectoryWatcher" {class: internal}
+  reprocess: "reprocess.rs\nreprocess" {class: internal}
+  server: "server.rs\naxum + embedded web UI" {class: internal}
+}
+
+pipeline: "pipeline.rs\nPipeline" {class: internal}
+
+sandbox: Wasm execution {
+  class: sandbox
+  direction: down
+  runtime: "runtime.rs\nPluginRuntime" {class: internal}
+  engine: "component.rs\nComponentEngine (wasmtime,\nStore per call, epoch, memory limit)" {class: internal}
+  caps: "capabilities.rs\nCapabilityManager (grant check)" {class: internal}
+}
+
+persistence: Persistence {
+  class: group
+  direction: down
+  storage: "storage.rs\nStorage (rusqlite)" {class: internal}
+  kv: "kv.rs\nKvStore / KvScope" {class: internal}
+}
+
+db: "media.db" {class: store}
+
+cli -> config: loads {class: flow}
+cli -> pipeline: process / stream {class: flow}
+cli -> entry.watcher: watch {class: flow}
+cli -> entry.reprocess: reprocess {class: flow}
+cli -> entry.server: serve {class: flow}
+cli -> persistence.storage: search · similar {class: flow}
+cli -> persistence.kv: kv clear {class: flow}
+entry.watcher -> pipeline: runs {class: flow}
+entry.watcher -> persistence.storage: checks SHA-256, records filed path {class: flow}
+entry.reprocess -> pipeline: runs {class: flow}
+pipeline -> sandbox.runtime: executes stages {class: flow}
+sandbox.runtime -> sandbox.engine: instantiates components {class: flow}
+sandbox.runtime -> persistence.kv: prunes other generations at start {class: flow}
+sandbox.engine -> sandbox.caps: routes host calls {class: flow}
+sandbox.caps -> persistence.kv: reads and writes kv {class: flow}
+pipeline -> persistence.storage: saves documents {class: flow}
+entry.reprocess -> persistence.storage: replaces documents {class: flow}
+entry.server -> persistence.storage: queries {class: flow}
+persistence.storage -> db: reads and writes {class: flow}
+persistence.kv -> db: reads and writes kv_store {class: flow}

@@ -1,0 +1,39 @@
+# 06 · Reprocess stored photos — how is a stored document replaced safely?
+# Sources: crates/host/src/reprocess.rs (run, reprocess_one), crates/host/src/storage.rs
+# (document_ids, get_document, replace_document, referenced_files), ADR 0014
+...@_classes
+
+seq: "flagme-host reprocess --all | --id <ID>" {
+  shape: sequence-diagram
+
+  user: User {class: actor}
+  reprocess: "reprocess"
+  storage: "Storage"
+  files: "Original and\ndisplay files"
+  pipeline: "Pipeline"
+
+  user -> reprocess: "reprocess --all --config config.yaml"
+  reprocess -> storage: "document_ids() · get_document(id)"
+  reprocess -> files: "read original at stored path,\ncompare SHA-256"
+
+  "missing or changed": {
+    shape: edge-group
+    reprocess -> user: "line: Skipped …"
+  }
+  "unchanged": {
+    shape: edge-group
+    reprocess -> pipeline: "run(new document with stored id)"
+    "stage fails": {
+      shape: edge-group
+      reprocess -> user: "line: Failed …, media.db unchanged" {class: fallback}
+    }
+    "success": {
+      shape: edge-group
+      reprocess -> storage: "replace_document: delete and rewrite\nall rows in one transaction"
+      reprocess -> files: "delete thumbnails and redacted images\nno longer referenced"
+      reprocess -> user: "line: Processed …"
+    }
+  }
+
+  reprocess -> user: "summary, exit code 0 or 1"
+}

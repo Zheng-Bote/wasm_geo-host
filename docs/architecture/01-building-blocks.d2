@@ -1,0 +1,40 @@
+# 01 · Building blocks — how is the workspace layered?
+# Sources: Cargo.toml (workspace members), constitution.md (Architektur/Layering 1–3),
+# wit/media-plugin.wit (package wasmgeohost:media@0.4.0), crates/sdk/src/component.rs (export_plugin!),
+# crates/host/src/component.rs (bindgen of the world)
+...@_classes
+
+direction: right
+
+host: "crates/host\nflagme-host (binary + library)" {class: internal}
+sdk: "crates/sdk\nflagme-sdk (Plugin trait, HostCapabilities,\nsettings reader, export_plugin!)" {class: internal}
+models: "crates/models\nwasm-geo-models (UnifiedDocument)" {class: internal}
+wit: "wit/media-plugin.wit\nwasmgeohost:media@0.4.0\n(types · host-capabilities · world media-plugin)" {class: external}
+
+plugins: "plugins/* — 12 Wasm components (wasm32-wasip2)" {
+  class: sandbox
+  grid-columns: 4
+  metadata: metadata {class: guest}
+  image-convert: image-convert {class: guest}
+  reversegeo: reversegeo {class: guest}
+  countryflag: countryflag {class: guest}
+  ai-tagging: ai-tagging {class: guest}
+  duplicate: duplicate {class: guest}
+  timeline: timeline {class: guest}
+  weather-enrich: weather-enrich {class: guest}
+  ocr-text: ocr-text {class: guest}
+  face-detection: face-detection {class: guest}
+  privacy-redact: privacy-redact {class: guest}
+  thumbnail: thumbnail {class: guest}
+}
+
+tools: "tools/*\ngeonames-import · clip-labels\n(build-time data generators)" {class: group}
+
+host -> plugins: loads and calls through WIT {class: flow}
+host -> sdk: uses capability trait and settings {class: flow}
+host -> models: uses {class: flow}
+plugins -> sdk: depend only on {class: flow}
+sdk -> models: re-exports {class: flow}
+wit -> host: defines contract for {class: contract}
+wit -> sdk: defines contract for {class: contract}
+tools -> plugins: generate embedded data for {class: contract}

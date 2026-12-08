@@ -1,0 +1,126 @@
+# Shared styles for all architecture diagrams (ADR 0020).
+# Imported with `...@_classes`; files starting with `_` are not rendered.
+
+vars: {
+  d2-config: {
+    layout-engine: tala
+    theme: 0
+    pad: 28
+  }
+}
+
+classes: {
+  # Host code and other components inside the system
+  internal: {
+    style: {
+      fill: "#EAF2FF"
+      stroke: "#2F6FDE"
+      font-color: "#0B2A5B"
+      border-radius: 6
+    }
+  }
+  # Sandboxed Wasm guests (plugins)
+  guest: {
+    style: {
+      fill: "#E8F7EE"
+      stroke: "#2E8B57"
+      font-color: "#0F3D24"
+      border-radius: 6
+    }
+  }
+  # Systems outside the boundary
+  external: {
+    style: {
+      fill: "#F3F4F6"
+      stroke: "#6B7280"
+      font-color: "#1F2937"
+      stroke-dash: 4
+      border-radius: 6
+    }
+  }
+  # Data at rest
+  store: {
+    shape: cylinder
+    style: {
+      fill: "#FFF5E6"
+      stroke: "#C2761B"
+      font-color: "#4A2A05"
+    }
+  }
+  # Data that must be protected like the original (unredacted)
+  sensitive: {
+    shape: cylinder
+    style: {
+      fill: "#FDECEC"
+      stroke: "#C0392B"
+      font-color: "#5B1010"
+    }
+  }
+  # People
+  actor: {
+    shape: person
+    width: 70
+    height: 90
+    style: {
+      fill: "#FFFFFF"
+      stroke: "#374151"
+      font-color: "#111827"
+    }
+  }
+  # Trust or sandbox boundary (container)
+  boundary: {
+    style: {
+      fill: "#FAFBFF"
+      stroke: "#2F6FDE"
+      stroke-dash: 6
+      font-color: "#2F6FDE"
+      border-radius: 10
+    }
+  }
+  sandbox: {
+    style: {
+      fill: "#F6FCF8"
+      stroke: "#2E8B57"
+      stroke-dash: 6
+      font-color: "#2E8B57"
+      border-radius: 10
+    }
+  }
+  # Plain grouping container
+  group: {
+    style: {
+      fill: "#FFFFFF"
+      stroke: "#9CA3AF"
+      font-color: "#374151"
+      border-radius: 10
+    }
+  }
+  # Privacy gate / fail-closed decision
+  gate: {
+    shape: diamond
+    style: {
+      fill: "#FFF1F0"
+      stroke: "#C0392B"
+      font-color: "#5B1010"
+    }
+  }
+  # Edge styles
+  flow: {
+    style: {
+      stroke: "#374151"
+    }
+  }
+  contract: {
+    style: {
+      stroke: "#6B7280"
+      stroke-dash: 4
+    }
+  }
+  fallback: {
+    style: {
+      stroke: "#C0392B"
+      stroke-dash: 3
+      font-color: "#C0392B"
+    }
+  }
+}

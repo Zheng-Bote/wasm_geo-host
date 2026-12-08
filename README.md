@@ -14,7 +14,7 @@
 <details>
 <summary>Table of Contents</summary>
 
-- [Architecture (C4 Model)](#architecture-c4-model)
+- [Architecture](#architecture)
 - [Pipeline Execution Workflow](#pipeline-execution-workflow)
 - [Included Plugins (12 WASI Plugins)](#included-plugins-12-wasi-plugins)
 - [Setup & Prerequisites](#setup-prerequisites)
@@ -44,88 +44,23 @@
 
 ---
 
-## Architecture (C4 Model)
+## Architecture
 
-![WASM Geo Host System Architecture](docs/img/architecture.svg)
+![WASM Geo Host System Architecture](docs/architecture/01-building-blocks.svg)
 
-*System architecture of `flagme-host`: the Rust host process supervises all media ingestion (`CLI` / `watch`), runs each of the 12 plugins inside an isolated Wasmtime WASI 0.2 sandbox via the typed `WIT 0.4` contract (`wit/media-plugin.wit`), and mediates every filesystem, outbound HTTPS (`ureq`), and persistent KV request through the `Capability Guard` (zero ambient authority). Enriched `UnifiedDocument` payloads are persisted transactionally in `media.db` via bundled `rusqlite` (FTS5 + vector embeddings) and served locally by the optional Axum developer dashboard.*
+*System architecture of `flagme-host`: the Rust host process supervises all media ingestion (`CLI` / `watch`), runs each of the 12 plugins inside an isolated Wasmtime WASI 0.2 sandbox via the typed `WIT 0.4` contract (`wit/media-plugin.wit`), and mediates every filesystem, outbound HTTPS (`ureq`), and persistent KV request through the `CapabilityManager` (zero ambient authority). Enriched `UnifiedDocument` payloads are persisted transactionally in `media.db` via bundled `rusqlite` (FTS5 + vector embeddings) and served locally by the optional Axum developer dashboard.*
 
-```mermaid
-flowchart TD
-    user["User / Browser / Ingest Client"]
-
-    subgraph Platform["WASM Geo Host Platform (flagme-host)"]
-        cli["CLI Engine\n(process, stream, search, similar, watch, serve)"]
-        web["Embedded Axum Web Server\n(Dashboard, REST, GeoJSON)"]
-        watcher["Directory Watcher\n(notify + Worker Task Pool)"]
-        config["Config Manager\n(config.yaml)"]
-        cap_manager["Capability Sandbox\n(Least Privilege Guard)"]
-        orchestrator["Pipeline Orchestrator\n(Sequential / Chained)"]
-        runtime["WASM Component Runtime\n(Wasmtime + WASI 0.2)"]
-        storage["Storage Engine\n(SQLite media.db + FTS5 + Vector Embeddings)"]
-    end
-
-    subgraph Plugins["WASM Component Plugins (wit/media-plugin.wit)"]
-        p_meta["metadata.wasm"]
-        p_geo["reversegeo.wasm"]
-        p_flag["countryflag.wasm"]
-        p_thumb["thumbnail.wasm"]
-        p_ai["ai-tagging.wasm"]
-        p_dup["duplicate.wasm"]
-        p_time["timeline.wasm"]
-        p_weather["weather-enrich.wasm"]
-        p_ocr["ocr-text.wasm"]
-        p_face["face-detection.wasm"]
-        p_privacy["privacy-redact.wasm"]
-    end
-
-    subgraph External["Host System & External Services"]
-        fs["Host Filesystem\n(Incoming Media / Library)"]
-        net["External APIs\n(Nominatim / Open-Meteo)"]
-        db[("media.db\n(SQLite + FTS5 + Vectors)")]
-    end
-
-    user -->|"CLI / Web / Import"| cli & web
-    cli --> watcher
-    watcher --> orchestrator
-    cli --> orchestrator
-    orchestrator -->|"Enforces Limits & Grants"| cap_manager
-    cap_manager -->|"Invokes via WIT"| runtime
-    runtime --> Plugins
-
-    cap_manager -.->|"Authorized fs_read/fs_write"| fs
-    cap_manager -.->|"Authorized http_get"| net
-    orchestrator -->|"Persists UnifiedDocument"| storage
-    storage --> db
-    web --> storage
-```
+All architecture diagrams (system context as D2 and C4, building blocks, pipeline, sequences, deployment, capability matrix, database schema) are indexed in [docs/architecture](docs/architecture/README.md) and explained in [arc42](docs/arc42.md).
 
 ---
 
 ## Pipeline Execution Workflow
 
-![Media Pipeline Data Flow and Privacy Gate](docs/img/pipeline-data-flow.svg)
+![Media Pipeline Data Flow and Privacy Gate](docs/architecture/03-pipeline-flow.svg)
 
 *Role-scoped data flow across the 12-stage pipeline: the host first validates stage ordering and capability grants before running metadata extraction, upright working-image conversion (`image-convert` → unredacted `cache/working/`), and the 8 enrichment/ML stages (reverse geocoding, CLIP tagging, duplicate hashing, timeline, weather, PP-OCRv5, and 4-orientation YuNet face detection). `privacy-redact` acts as the fail-closed privacy gate for faces, licence plates, and GPS fuzzing; `thumbnail` reads exclusively via `display_source` to emit redacted AVIF previews before `Storage` commits the document to `media.db`.*
 
-Every media file is passed as a `UnifiedDocument` through the configured plugin pipeline:
-
-```mermaid
-flowchart LR
-    photo["Input Photo"] --> meta["1. metadata\n(EXIF, IPTC, XMP)"]
-    meta --> conv["2. image-convert\n(Working Image JPEG)"]
-    conv --> geo["3. reversegeo\n(Coordinates to City)"]
-    geo --> flag["4. countryflag\n(ISO Code to Flag Emoji)"]
-    flag --> ai["5. ai-tagging\n(CLIP)"]
-    ai --> dup["6. duplicate\n(SHA256 & pHash Indexing)"]
-    dup --> time["7. timeline\n(Timestamp Resolution)"]
-    time --> weather["8. weather-enrich\n(Open-Meteo Historical)"]
-    weather --> ocr["9. ocr-text\n(PP-OCRv5)"]
-    ocr --> face["10. face-detection\n(YuNet)"]
-    face --> privacy["11. privacy-redact\n(Pixelate / Blur / GPS Fuzz)"]
-    privacy --> thumb["12. thumbnail\n(AVIF from the redacted image)"]
-    thumb --> db[("SQLite Persistence\n(FTS5 & Vector Embeddings)")]
-```
+Every media file is passed as a `UnifiedDocument` through the plugin pipeline configured in `config.yaml`; [arc42 §6](docs/arc42.md#section-runtime-view) explains each stage and the privacy gate.
 
 ---
 
