@@ -65,6 +65,15 @@ Runtime requirements on the host system: for plugins with the `http` grant, the 
    - Entries are separated per plugin and valid only for the current component version and plugin settings; at start the host deletes the entries of other versions or settings. Two processes with different settings on the same `media.db` delete each other's entries.
    - `flagme-host kv clear [--plugin <NAME>] --config config.yaml` empties it and prints the number of removed entries.
 
+## Running the web dashboard (`serve`)
+
+`flagme-host serve` starts the embedded HTTP dashboard (Axum server with a Leaflet world map, gallery view, full-text search and REST/GeoJSON API; see README §7). It has **no authentication, no TLS and no access control**: anyone who can reach the port can read all photos, metadata and thumbnails.
+
+- **Default bind address:** without `--bind` the server listens on `0.0.0.0` (the default), i.e. on all network interfaces, at port `8080` (also the default); the default address is therefore `0.0.0.0:8080`.
+- **Recommendation:** start it with `--bind 127.0.0.1` to restrict access to the local machine.
+- **Remote access:** do not open the port to the network; use an SSH tunnel instead: `ssh -L 8080:127.0.0.1:8080 <host>`, then open `http://localhost:8080` on your machine.
+- Further known limitations and recommendations: [security notes](security_de.md).
+
 ## Database Schema Overview
 
 ![SQLite media.db Core Database Schema](architecture/09-database-schema.svg)
