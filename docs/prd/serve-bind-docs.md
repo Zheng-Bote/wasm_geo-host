@@ -7,6 +7,7 @@ touches:
   - README.md
   - docs/deployment-guide.md
   - docs/security_de.md
+  - docs/arc42.md
   - crates/host/tests/serve_bind_docs_test.rs
   - CHANGELOG.md
 ---
@@ -35,6 +36,7 @@ README, Deployment-Guide und Sicherheitshinweise nennen den Standard `0.0.0.0` d
 - **README §7:** Beispiel mit `--bind 127.0.0.1`; ein Hinweis, dass `serve` ohne `--bind` auf `0.0.0.0` lauscht; der bestehende CAUTION-Block nennt den Standard.
 - **Deployment-Guide:** neuer Abschnitt *Running the web dashboard (`serve`)* mit Standard `0.0.0.0:8080`, Empfehlung `--bind 127.0.0.1`, SSH-Tunnel (`ssh -L 8080:127.0.0.1:8080 <host>`) und Verweis auf `security_de.md`.
 - **`docs/security_de.md`:** Zeile *Zugriff* und Empfehlung 1 nennen `0.0.0.0` als Standard ohne `--bind`.
+- **arc42:** Risiko 25 nennt die Entscheidung und die Fundstellen; Risiko 20 nennt den Deployment-Guide als Quelle.
 - **Test:** `crates/host/tests/serve_bind_docs_test.rs`.
 - **Dokumentation:** `CHANGELOG.md` (`[Unreleased]`).
 
