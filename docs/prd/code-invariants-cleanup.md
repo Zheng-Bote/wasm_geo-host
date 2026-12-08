@@ -49,6 +49,6 @@ Der gesamte Workspace erfüllt die Regeln 5–7, ohne dass sich Verhalten, WIT-V
 
 ## Akzeptanzkriterien
 
-- **AC-1** Kein Produktionsquelltext (`crates/*/src`, `plugins/*/src`, `tools/*/src`, jeweils bis zum ersten `#[cfg(test)]`, ohne Kommentarzeilen) enthält `.unwrap()`, `.expect(` oder `panic!(`. Ein Integrationstest durchsucht die Dateien und nennt jeden Treffer mit Datei und Zeile.
+- **AC-1** Kein Produktionsquelltext (`crates/*/src`, `plugins/*/src`, `tools/*/src`, jeweils bis zu einem Testmodul, d. h. `#[cfg(test)]` direkt über `mod …`, ohne Kommentarzeilen) enthält `.unwrap()`, `.unwrap_err(`, `.unwrap_unchecked(`, `.expect(`, `.expect_err(`, `panic!`, `unreachable!`, `todo!` oder `unimplemented!`. Ein `#[cfg(test)]` in einem Kommentar oder vor einem einzelnen Element beendet die Prüfung nicht. Ein Integrationstest durchsucht die Dateien und nennt jeden Treffer mit Datei und Zeile.
 - **AC-2** `cargo fmt --all --check` und `cargo clippy --workspace --all-targets -- -D warnings` enden mit Exit-Code `0`; ein Integrationstest ruft beide auf.
 - **AC-3** `flagme_host::sync::lock_unpoisoned` und `into_inner_unpoisoned` liefern nach einem Panic eines anderen Threads, der den Mutex hielt, den zuletzt geschriebenen Wert, ohne selbst zu paniken.

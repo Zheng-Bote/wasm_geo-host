@@ -7,7 +7,7 @@ mod common;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-// code-invariants-cleanup AC-1: no .unwrap(), .expect( or panic!( in production sources
+// code-invariants-cleanup AC-1: no unwrap/expect/panic-family calls in production sources
 #[test]
 fn test_ac1_no_panicking_calls_in_production_code() {
     let root = common::repo_root();
@@ -112,20 +112,47 @@ fn collect_rust_files(dir: &Path, files: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-/// Collects every line of `file` before the first `#[cfg(test)]` that contains `.unwrap()`,
-/// `.expect(` or `panic!(` as `path:line: text`; comment lines are skipped.
+/// Panicking constructs that must not appear in production sources (constitution, strict rule 5).
+const PANICKING_NEEDLES: [&str; 9] = [
+    ".unwrap()",
+    ".unwrap_err(",
+    ".unwrap_unchecked(",
+    ".expect(",
+    ".expect_err(",
+    "panic!",
+    "unreachable!",
+    "todo!",
+    "unimplemented!",
+];
+
+/// Collects every line of `file` before its test module that contains one of the
+/// [`PANICKING_NEEDLES`] as `path:line: text`. Comment lines are skipped first, before any
+/// `#[cfg(test)]` check; the scan stops only at a test module, i.e. a line whose trimmed text is
+/// exactly `#[cfg(test)]` and whose next non-blank line starts with `mod ` or `pub mod `. A
+/// `#[cfg(test)]` in a comment or above a single item does not stop the scan.
 fn collect_panicking_lines(file: &Path, root: &Path, hits: &mut Vec<String>) {
     let text = std::fs::read_to_string(file)
         .unwrap_or_else(|e| panic!("cannot read {}: {e}", file.display()));
-    for (index, line) in text.lines().enumerate() {
-        if line.contains("#[cfg(test)]") {
-            break; // test code follows; production sources end here
-        }
+    let lines: Vec<&str> = text.lines().collect();
+    for (index, line) in lines.iter().enumerate() {
         let trimmed = line.trim_start();
         if trimmed.starts_with("//") {
-            continue;
+            continue; // comments are never production code, not even as a stop marker
         }
-        if line.contains(".unwrap()") || line.contains(".expect(") || line.contains("panic!(") {
+        if trimmed == "#[cfg(test)]" {
+            // Stop only at a test module, not at a `#[cfg(test)]` above a single item.
+            let opens_test_module = lines[index + 1..]
+                .iter()
+                .find(|next| !next.trim().is_empty())
+                .is_some_and(|next| {
+                    let next_trimmed = next.trim_start();
+                    next_trimmed.starts_with("mod ") || next_trimmed.starts_with("pub mod ")
+                });
+            if opens_test_module {
+                break;
+            }
+        }
+        if PANICKING_NEEDLES.iter().any(|needle| line.contains(needle)) {
             let relative = file.strip_prefix(root).unwrap_or(file);
             hits.push(format!("{}:{}: {}", relative.display(), index + 1, trimmed));
         }
