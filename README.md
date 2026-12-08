@@ -14,7 +14,7 @@
 <details>
 <summary>Table of Contents</summary>
 
-- [Architecture (C4 Model)](#architecture-c4-model)
+- [Architecture](#architecture)
 - [Pipeline Execution Workflow](#pipeline-execution-workflow)
 - [Included Plugins (12 WASI Plugins)](#included-plugins-12-wasi-plugins)
 - [Setup & Prerequisites](#setup-prerequisites)
