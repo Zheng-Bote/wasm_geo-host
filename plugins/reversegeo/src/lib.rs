@@ -62,6 +62,12 @@ pub struct ReverseGeoPlugin {
     settings: SettingsCache<ReverseGeoSettings>,
 }
 
+impl Default for ReverseGeoPlugin {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ReverseGeoPlugin {
     pub fn new() -> Self {
         Self::with_settings(ReverseGeoSettings::default())

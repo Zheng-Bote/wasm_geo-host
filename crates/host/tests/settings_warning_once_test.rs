@@ -29,21 +29,23 @@ impl Write for Captured {
 }
 
 fn probe_runtime(settings: &[(&str, &str)]) -> PluginRuntime {
-    let mut config = AppConfig::default();
-    config.pipeline = vec!["probe".to_string()];
-    config.plugins.insert(
-        "probe".to_string(),
-        PluginConfig {
-            enabled: true,
-            path: Some(common::probe_component().to_string_lossy().to_string()),
-            capabilities: vec![],
-            settings: settings
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect(),
-            resource_limits: HashMap::new(),
-        },
-    );
+    let config = AppConfig {
+        pipeline: vec!["probe".to_string()],
+        plugins: HashMap::from([(
+            "probe".to_string(),
+            PluginConfig {
+                enabled: true,
+                path: Some(common::probe_component().to_string_lossy().to_string()),
+                capabilities: vec![],
+                settings: settings
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                resource_limits: HashMap::new(),
+            },
+        )]),
+        ..Default::default()
+    };
     PluginRuntime::new(config).unwrap()
 }
 

@@ -49,6 +49,12 @@ pub struct MetadataPlugin {
     settings: SettingsCache<MetadataSettings>,
 }
 
+impl Default for MetadataPlugin {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl MetadataPlugin {
     pub fn new() -> Self {
         Self::with_settings(MetadataSettings::default())
@@ -383,7 +389,7 @@ fn extract_iptc_tags(
         if &bytes[i..i + 6] == b"8BIM\x04\x04" {
             let name_len = bytes[i + 6] as usize;
             // Pascal string padded to even number of bytes (including length byte)
-            let padded_name_len = if (name_len + 1) % 2 == 0 {
+            let padded_name_len = if (name_len + 1).is_multiple_of(2) {
                 name_len + 1
             } else {
                 name_len + 2

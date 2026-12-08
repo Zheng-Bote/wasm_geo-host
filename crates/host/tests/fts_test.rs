@@ -51,15 +51,19 @@ fn test_ac2_storage_synchronizes_fts5() {
         },
     );
 
-    let mut meta = MetadataInfo::default();
-    meta.camera_make = Some("Sony".to_string());
-    meta.camera_model = Some("ILCE-7M4".to_string());
+    let meta = MetadataInfo {
+        camera_make: Some("Sony".to_string()),
+        camera_model: Some("ILCE-7M4".to_string()),
+        ..Default::default()
+    };
     doc.metadata = Some(meta);
 
-    let mut loc = LocationInfo::default();
-    loc.city = Some("Berlin".to_string());
-    loc.country = Some("Germany".to_string());
-    loc.local_city = Some("Berlin".to_string());
+    let loc = LocationInfo {
+        city: Some("Berlin".to_string()),
+        country: Some("Germany".to_string()),
+        local_city: Some("Berlin".to_string()),
+        ..Default::default()
+    };
     doc.location = Some(loc);
 
     let mut ai = AiInfo::default();

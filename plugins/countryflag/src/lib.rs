@@ -21,6 +21,12 @@ pub struct CountryFlagPlugin {
     settings: SettingsCache<CountryFlagSettings>,
 }
 
+impl Default for CountryFlagPlugin {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl CountryFlagPlugin {
     pub fn new() -> Self {
         Self {

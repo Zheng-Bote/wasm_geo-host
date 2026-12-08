@@ -639,7 +639,9 @@ fn test_ac7_end_to_end() {
                 img.width,
                 img.height,
                 img.data
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .flat_map(|p| [p[0], p[1], p[2]])
                     .collect(),
             )

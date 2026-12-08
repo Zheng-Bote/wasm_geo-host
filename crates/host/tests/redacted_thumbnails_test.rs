@@ -103,13 +103,15 @@ fn load_avif(path: &str) -> RgbImage {
     assert_eq!(&bytes[4..8], b"ftyp", "{}", path);
     let size = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
     let brands: Vec<&[u8]> = std::iter::once(&bytes[8..12])
-        .chain(bytes[16..size].chunks_exact(4))
+        .chain(bytes[16..size].as_chunks::<4>().0.iter().map(|c| &c[..]))
         .collect();
     assert!(brands.contains(&&b"avif"[..]), "{}: no avif brand", path);
     let img = oxideav_avif::decode_rgba8(&bytes).unwrap();
     let rgb: Vec<u8> = img
         .data
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .flat_map(|p| [p[0], p[1], p[2]])
         .collect();
     RgbImage::from_raw(img.width, img.height, rgb).unwrap()
@@ -513,17 +515,19 @@ fn test_ac6_pipeline_order_is_enforced() {
         );
     }
     // JSON configs are checked as well.
-    let mut cfg = AppConfig::default();
-    cfg.pipeline = [
-        "metadata",
-        "thumbnail",
-        "face-detection",
-        "ocr-text",
-        "privacy-redact",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
+    let cfg = AppConfig {
+        pipeline: [
+            "metadata",
+            "thumbnail",
+            "face-detection",
+            "ocr-text",
+            "privacy-redact",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect(),
+        ..Default::default()
+    };
     assert!(AppConfig::load_from_str(&serde_json::to_string(&cfg).unwrap()).is_err());
 
     // No condition without face (and plate) redaction.

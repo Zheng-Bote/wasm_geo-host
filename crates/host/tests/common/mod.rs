@@ -339,7 +339,11 @@ impl FaceDetector for OneFaceDetector {
                 width: 0.3,
                 height: 0.4,
             },
-            confidence: if image.len() % 2 == 0 { 0.95 } else { 0.94 },
+            confidence: if image.len().is_multiple_of(2) {
+                0.95
+            } else {
+                0.94
+            },
             landmarks: Some(FaceLandmarks {
                 left_eye: (0.33, 0.33),
                 right_eye: (0.47, 0.33),

@@ -176,6 +176,12 @@ pub struct TimelinePlugin {
     settings: SettingsCache<TimelineSettings>,
 }
 
+impl Default for TimelinePlugin {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl TimelinePlugin {
     pub fn new() -> Self {
         Self::with_settings(TimelineSettings::default())

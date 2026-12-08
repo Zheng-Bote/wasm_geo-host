@@ -141,12 +141,14 @@ fn test_embedded_web_ui_ac3_geojson_map_markers() {
             },
         );
 
-        let mut loc = LocationInfo::default();
-        loc.latitude = Some(52.52);
-        loc.longitude = Some(13.405);
-        loc.city = Some("Berlin".to_string());
-        loc.country = Some("Germany".to_string());
-        loc.country_code = Some("DE".to_string());
+        let loc = LocationInfo {
+            latitude: Some(52.52),
+            longitude: Some(13.405),
+            city: Some("Berlin".to_string()),
+            country: Some("Germany".to_string()),
+            country_code: Some("DE".to_string()),
+            ..Default::default()
+        };
         doc.location = Some(loc);
 
         doc.country = Some(CountryInfo {

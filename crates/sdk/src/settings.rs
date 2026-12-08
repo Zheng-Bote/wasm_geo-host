@@ -456,10 +456,14 @@ pub trait PluginSettings: Sized + Clone + Send + Sync {
     }
 }
 
+/// The cached state of [`SettingsCache`]: the settings map that produced the parsed value,
+/// together with the parsed value itself.
+type Cached<T> = (HashMap<String, String>, Arc<T>);
+
 /// Caches the parsed settings per distinct settings map.
 pub struct SettingsCache<T: PluginSettings> {
     base: T,
-    inner: Mutex<Option<(HashMap<String, String>, Arc<T>)>>,
+    inner: Mutex<Option<Cached<T>>>,
 }
 
 impl<T: PluginSettings> SettingsCache<T> {

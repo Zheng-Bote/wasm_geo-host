@@ -148,6 +148,12 @@ pub struct ThumbnailPlugin {
     settings: SettingsCache<ThumbnailSettings>,
 }
 
+impl Default for ThumbnailPlugin {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ThumbnailPlugin {
     pub fn new() -> Self {
         Self::with_settings(ThumbnailSettings::default())

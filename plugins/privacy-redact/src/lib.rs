@@ -5,17 +5,12 @@ use flagme_sdk::{
 use image::codecs::jpeg::JpegEncoder;
 use image::{imageops, ImageFormat, Rgb, RgbImage};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RedactionStyle {
+    #[default]
     Pixelate,
     Blur,
     Blackout,
-}
-
-impl Default for RedactionStyle {
-    fn default() -> Self {
-        Self::Pixelate
-    }
 }
 
 /// Configuration settings for the privacy redaction plugin.
@@ -90,6 +85,12 @@ impl PluginSettings for PrivacySettings {
 /// Privacy Redaction & Sanitizing Plugin.
 pub struct PrivacyRedactPlugin {
     settings: SettingsCache<PrivacySettings>,
+}
+
+impl Default for PrivacyRedactPlugin {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl PrivacyRedactPlugin {

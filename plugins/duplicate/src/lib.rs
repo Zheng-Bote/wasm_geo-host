@@ -41,6 +41,12 @@ pub struct DuplicatePlugin {
     settings: SettingsCache<DuplicateSettings>,
 }
 
+impl Default for DuplicatePlugin {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl DuplicatePlugin {
     pub fn new() -> Self {
         Self::with_settings(DuplicateSettings::default())

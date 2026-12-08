@@ -21,6 +21,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
+/// One failure case for `test_ac6_failures_leave_none`: the input file, extra plugin settings
+/// as `(key, value)` pairs, and the expected cause fragment of the warning.
+type FailCase<'a> = (String, Vec<(&'a str, &'a str)>, &'a str);
+
 fn fx(name: &str) -> String {
     common::repo_root()
         .join("crates/host/tests/fixtures/formats")
@@ -326,7 +330,7 @@ fn test_ac6_failures_leave_none() {
         let bytes = std::fs::read(face_fx("apollo11.jpg")).unwrap();
         common::write_file(&out, "trunc.jpg", &bytes[..bytes.len() / 2])
     };
-    let cases: Vec<(String, Vec<(&str, &str)>, &str)> = vec![
+    let cases: Vec<FailCase> = vec![
         (
             out.join("missing.heic").to_string_lossy().to_string(),
             vec![],

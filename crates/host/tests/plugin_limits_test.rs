@@ -11,6 +11,10 @@ use std::time::{Duration, Instant};
 
 const MIB: u64 = 1024 * 1024;
 
+/// Per-profile resource limits the shipped config files set on their own: config file name →
+/// per-plugin `(name, memory limit, timeout)` triples.
+type OwnLimits<'a> = &'a [(&'a str, &'a [(&'a str, Option<u64>, u64)])];
+
 /// Config with only the test probe in the pipeline, the given global limits and the given
 /// per-plugin `resource_limits` (raw values as in the config file). No component cache.
 fn probe_config(global: (u64, u64), plugin: &[(&str, Value)]) -> AppConfig {
@@ -322,7 +326,7 @@ plugins:
     // inherits it.
     const GB: u64 = 1_073_741_824;
     let root = common::repo_root();
-    let own: &[(&str, &[(&str, Option<u64>, u64)])] = &[
+    let own: OwnLimits = &[
         (
             "config.yaml",
             &[

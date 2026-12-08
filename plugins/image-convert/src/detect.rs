@@ -53,7 +53,8 @@ impl SourceFormat {
         }
         // Major brand at 8..12, minor version at 12..16, compatible brands from 16.
         let mut brands = vec![&bytes[8..12]];
-        brands.extend(bytes[16..size].chunks_exact(4));
+        let (chunks, _remainder) = bytes[16..size].as_chunks::<4>();
+        brands.extend(chunks.iter().map(|c| &c[..]));
         if brands
             .iter()
             .any(|b| AVIF_BRANDS.iter().any(|a| *b == &a[..]))

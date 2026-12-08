@@ -304,9 +304,7 @@ impl AppConfig {
             self.plugins["privacy-redact"]
                 .settings
                 .get(key)
-                .map_or(true, |v| {
-                    flagme_sdk::settings::parse_bool(v).unwrap_or(true)
-                })
+                .is_none_or(|v| flagme_sdk::settings::parse_bool(v).unwrap_or(true))
         };
         let (redact_faces, redact_plates) =
             (setting_on("redact_faces"), setting_on("redact_plates"));

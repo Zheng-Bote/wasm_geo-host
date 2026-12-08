@@ -210,9 +210,11 @@ fn test_directory_watcher_ac4_target_organization_directory_hierarchy() {
         resolution_source: "exif".to_string(),
     });
 
-    let mut loc = LocationInfo::default();
-    loc.country = Some("Germany".to_string());
-    loc.city = Some("Berlin".to_string());
+    let loc = LocationInfo {
+        country: Some("Germany".to_string()),
+        city: Some("Berlin".to_string()),
+        ..Default::default()
+    };
     doc.location = Some(loc);
 
     // Test relative destination path formatting

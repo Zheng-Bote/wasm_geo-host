@@ -9,7 +9,7 @@ use flagme_sdk::{
 use image::codecs::jpeg::JpegEncoder;
 use image::{ImageFormat, Rgb, RgbImage};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use wasm_geo_models::{
     BoundingBox, DetectedFace, FacesInfo, FileInfo, LocationInfo, MetadataInfo, PrivacyInfo,
@@ -301,7 +301,7 @@ fn encode_jpeg(img: &RgbImage) -> Vec<u8> {
     out
 }
 
-fn write_source_jpeg(dir: &PathBuf, w: u32, h: u32) -> String {
+fn write_source_jpeg(dir: &Path, w: u32, h: u32) -> String {
     let path = dir.join("source.jpg");
     std::fs::write(&path, encode_jpeg(&pattern_image(w, h))).unwrap();
     path.to_str().unwrap().to_string()
@@ -347,7 +347,7 @@ fn face_doc(id: &str, path: &str, faces: Vec<DetectedFace>) -> UnifiedDocument {
     doc
 }
 
-fn redact_settings(style: RedactionStyle, dir: &PathBuf) -> PrivacySettings {
+fn redact_settings(style: RedactionStyle, dir: &Path) -> PrivacySettings {
     PrivacySettings {
         style,
         fuzz_gps: false,

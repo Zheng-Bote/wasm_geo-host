@@ -160,9 +160,11 @@ fn test_ac5_reversegeo_and_countryflag() {
             sha256: None,
         },
     );
-    let mut loc = wasm_geo_models::LocationInfo::default();
-    loc.latitude = Some(52.52);
-    loc.longitude = Some(13.405);
+    let loc = wasm_geo_models::LocationInfo {
+        latitude: Some(52.52),
+        longitude: Some(13.405),
+        ..Default::default()
+    };
     doc.location = Some(loc);
 
     let ctx = PluginContext::new(Arc::new(NoopCapabilities));

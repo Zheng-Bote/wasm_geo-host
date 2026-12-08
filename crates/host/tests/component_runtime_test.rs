@@ -24,8 +24,10 @@ fn probe_config(
     settings: &[(&str, &str)],
     limits: Option<(u64, u64)>,
 ) -> AppConfig {
-    let mut config = AppConfig::default();
-    config.pipeline = vec!["probe".to_string()];
+    let mut config = AppConfig {
+        pipeline: vec!["probe".to_string()],
+        ..Default::default()
+    };
     config.plugins.insert(
         "probe".to_string(),
         PluginConfig {
