@@ -22,7 +22,7 @@ Wer Fotos mit personenbezogenen Daten (Gesichter, Orte, Seriennummern) verarbeit
 
 | Bereich | Einschränkung | Stand |
 | :--- | :--- | :--- |
-| Zugriff | `serve` hat keine Anmeldung, kein TLS und keine Rechteprüfung. Mit `--bind 0.0.0.0` kann jeder im Netz alle Daten und Thumbnails abrufen. | offen |
+| Zugriff | `serve` hat keine Anmeldung, kein TLS und keine Rechteprüfung. Ohne `--bind` lauscht `serve` auf `0.0.0.0` (Standard), also auf allen Netzwerkschnittstellen; dann kann jeder im Netz alle Daten und Thumbnails abrufen. | offen |
 | GPS | `fuzz_gps` macht die Koordinaten in `locations` und auf der Karte ungenau. `metadata.raw_tags` bewahrt die Original-Metadaten verlustfrei, also auch die **exakten** EXIF-Werte `GPSLatitude`/`GPSLongitude`, und `GET /api/photos/:id` liefert sie mit aus. | bewusst ([ADR 0001](adr/0001-raw-tags-original-serial-stripping.md)) |
 | Dashboard | Dateiname, OCR-Text, Orte und Tags werden per `innerHTML` ohne Entschärfung eingefügt (Cross-Site-Scripting). Text auf einem Foto kann so als Code im Browser landen. | offen |
 | Browser-Cache | Thumbnails gehen mit `Cache-Control: private, no-cache` und einem ETag aus dem Inhalt hinaus; der Browser fragt bei jedem Seitenaufruf nach. Eine bereits geöffnete Seite zeigt geänderte Thumbnails erst nach dem Neuladen. | behoben ([#87](https://github.com/Zheng-Bote/wasm_geo-host/issues/87), [ADR 0013](adr/0013-thumbnail-cache-revalidation.md)) |
@@ -35,7 +35,7 @@ Wer Fotos mit personenbezogenen Daten (Gesichter, Orte, Seriennummern) verarbeit
 
 ## Empfehlungen für den Betrieb
 
-1. `serve` nur mit `--bind 127.0.0.1` starten. Für den Zugriff von einem anderen Gerät einen SSH-Tunnel nutzen (`ssh -L 8080:127.0.0.1:8080 <host>`), nicht `0.0.0.0`.
+1. `serve` nur mit `--bind 127.0.0.1` starten: ohne `--bind` lauscht `serve` auf `0.0.0.0` (Standard), also auf allen Netzwerkschnittstellen. Für den Zugriff von einem anderen Gerät einen SSH-Tunnel nutzen (`ssh -L 8080:127.0.0.1:8080 <host>`), nicht `0.0.0.0`.
 2. Den Port nicht ins Internet weiterleiten und keinen Reverse-Proxy ohne eigene Anmeldung davorsetzen.
 3. Nur eigene Fotos und vertrauenswürdige Verzeichnisse verarbeiten.
 4. `media.db`, `cache/` und die Ziel-Verzeichnisse von `watch --target-dir` wie die Originalfotos schützen (Dateirechte, verschlüsseltes Volume, Backups). Das gilt besonders für `cache/working` mit den ungeschwärzten Arbeitsbildern; nach dem Löschen von Fotos dort die zugehörigen `<sha256>.working.jpg` von Hand entfernen.
