@@ -25,9 +25,7 @@ struct InFlightGuard {
 
 impl Drop for InFlightGuard {
     fn drop(&mut self) {
-        if let Ok(mut set) = in_flight_set().lock() {
-            set.remove(&self.sha256);
-        }
+        lock_unpoisoned(in_flight_set()).remove(&self.sha256);
     }
 }
 
@@ -708,5 +706,28 @@ pub fn detect_mime_type(path: &Path) -> String {
         "heif" => "image/heif".to_string(),
         "avif" => "image/avif".to_string(),
         _ => "application/octet-stream".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Regression (PR #113 review): after `IN_FLIGHT_HASHES` is poisoned, dropping an
+    /// `InFlightGuard` must still remove its hash, or the file is reported as in progress forever.
+    #[test]
+    fn in_flight_guard_removes_hash_after_poison() {
+        let hash = "in-flight-poison-regression".to_string();
+        let poisoner = std::thread::spawn(|| {
+            let _held = in_flight_set().lock().unwrap();
+            panic!("deliberate panic while holding IN_FLIGHT_HASHES");
+        });
+        assert!(poisoner.join().is_err());
+        assert!(in_flight_set().is_poisoned());
+        lock_unpoisoned(in_flight_set()).insert(hash.clone());
+        drop(InFlightGuard {
+            sha256: hash.clone(),
+        });
+        assert!(!lock_unpoisoned(in_flight_set()).contains(&hash));
     }
 }
