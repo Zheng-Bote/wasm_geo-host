@@ -67,6 +67,27 @@ fn markdown_link_targets(content: &str) -> Vec<String> {
     targets
 }
 
+/// The URL token at the start of `content`: everything up to the first delimiter
+/// (whitespace, quote, angle bracket or parenthesis).
+fn url_token(content: &str) -> String {
+    content
+        .chars()
+        .take_while(|c| !c.is_whitespace() && !matches!(c, '"' | '\'' | '<' | '>' | '(' | ')'))
+        .collect()
+}
+
+/// The digit run of a capability-matrix row label line `p<digits>: "…"`; cell lines such as
+/// `p3f: "…"` are not row labels and yield `None`.
+fn matrix_row_digits(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix('p')?;
+    let colon = rest.find(':')?;
+    let digits = &rest[..colon];
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    rest[colon..].starts_with(": \"").then_some(digits)
+}
+
 // architecture-diagrams-d2 AC-1: every NN-*.d2 has a rendered SVG with viewBox and every SVG its source
 #[test]
 fn test_ac1_every_diagram_has_rendered_svg() {
@@ -151,7 +172,13 @@ fn test_ac2_arc42_embeds_all_diagrams() {
         "docs/arc42.md still contains a ```mermaid block"
     );
 
-    for source in numbered_diagram_sources(&arc42.parent().unwrap().join("architecture")) {
+    let sources = numbered_diagram_sources(&arc42.parent().unwrap().join("architecture"));
+    assert!(
+        !sources.is_empty(),
+        "no diagrams found in docs/architecture/ (expected NN-*.d2 files)"
+    );
+
+    for source in &sources {
         let stem = source.file_stem().unwrap().to_string_lossy();
         let needle = format!("architecture/{stem}.svg");
         assert!(
@@ -230,7 +257,7 @@ fn test_ac3_relative_links_resolve() {
 // architecture-diagrams-d2 AC-4: every SVG under docs/architecture/ is offline (w3.org namespaces only)
 #[test]
 fn test_ac4_svg_files_are_offline() {
-    let allowed = ["www.w3.org/2000/svg", "www.w3.org/1999/xlink"];
+    let allowed_urls = ["http://www.w3.org/2000/svg", "http://www.w3.org/1999/xlink"];
     let mut svgs: Vec<PathBuf> = Vec::new();
     collect_svg_files(&repo_root().join("docs/architecture"), &mut svgs);
     assert!(
@@ -246,21 +273,11 @@ fn test_ac4_svg_files_are_offline() {
             let mut from = 0;
             while let Some(offset) = content[from..].find(scheme) {
                 let start = from + offset;
-                let tail = &content[start + scheme.len()..];
-                let is_namespace = allowed.iter().any(|prefix| tail.starts_with(prefix));
+                let url = url_token(&content[start..]);
                 assert!(
-                    is_namespace,
+                    allowed_urls.contains(&url.as_str()),
                     "{} loads nothing but must not reference `{url}`; only the namespaces http://www.w3.org/2000/svg and http://www.w3.org/1999/xlink are allowed",
-                    svg.display(),
-                    url = content[start..].chars()
-                        .take_while(|c| !c.is_whitespace()
-                            && *c != '"'
-                            && *c != '\''
-                            && *c != '<'
-                            && *c != '>'
-                            && *c != '('
-                            && *c != ')')
-                        .collect::<String>()
+                    svg.display()
                 );
                 from = start + 1;
             }
@@ -275,6 +292,11 @@ fn test_ac5_capability_matrix_matches_config() {
     let config_path = root.join("config.yaml");
     let cfg = flagme_host::config::AppConfig::load_from_file(&config_path)
         .unwrap_or_else(|e| panic!("cannot load {}: {e}", config_path.display()));
+    assert!(
+        !cfg.pipeline.is_empty(),
+        "{} defines no pipeline entries; the checks below would pass vacuously",
+        config_path.display()
+    );
 
     let matrix_path = root.join("docs/architecture/08-capability-matrix.d2");
     let matrix = fs::read_to_string(&matrix_path)
@@ -324,6 +346,19 @@ fn test_ac5_capability_matrix_matches_config() {
         }
     }
 
+    // No stale rows: every row label `p<digits>: "…"` must be a pipeline position that exists.
+    for line in &lines {
+        let Some(digits) = matrix_row_digits(line) else {
+            continue;
+        };
+        let position = digits.parse::<usize>().ok();
+        assert!(
+            position.is_some_and(|n| (1..=cfg.pipeline.len()).contains(&n)),
+            "docs/architecture/08-capability-matrix.d2 has a stale row `{line}`: position {digits} is not a pipeline entry (config.yaml defines {})",
+            cfg.pipeline.len()
+        );
+    }
+
     // 03-pipeline-flow.d2 shows the same order: "<NN> <name> for every position.
     let flow_path = root.join("docs/architecture/03-pipeline-flow.d2");
     let flow = fs::read_to_string(&flow_path)
@@ -336,6 +371,24 @@ fn test_ac5_capability_matrix_matches_config() {
             "docs/architecture/03-pipeline-flow.d2 does not contain `{needle}` (pipeline position {})",
             index + 1
         );
+    }
+
+    // No stale stage labels: every `"<NN> …"` label must be a pipeline position that exists.
+    let flow_bytes = flow.as_bytes();
+    for (quote, _) in flow.match_indices('"') {
+        let after = &flow_bytes[quote + 1..];
+        if after.len() >= 3
+            && after[0].is_ascii_digit()
+            && after[1].is_ascii_digit()
+            && after[2] == b' '
+        {
+            let position = usize::from(after[0] - b'0') * 10 + usize::from(after[1] - b'0');
+            assert!(
+                (1..=cfg.pipeline.len()).contains(&position),
+                "docs/architecture/03-pipeline-flow.d2 has a stale stage label `{position:02}`: config.yaml defines only {} pipeline entries",
+                cfg.pipeline.len()
+            );
+        }
     }
 }
 
