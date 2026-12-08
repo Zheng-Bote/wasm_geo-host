@@ -1,7 +1,8 @@
 # 03 · Pipeline flow — in which order do the plugins run, and where is the privacy gate?
 # Sources: config.yaml (pipeline), crates/host/src/config.rs (validate_privacy_order, ADR 0012),
-# plugins/image-convert (cache/working, ADR 0011), plugins/privacy-redact (display_source, ADR 0012/0015/0018),
-# plugins/thumbnail (cache/thumbnails), crates/host/src/pipeline.rs (process -> Storage::save_document)
+# plugins/image-convert (cache/working, ADR 0011), plugins/privacy-redact (redacted image),
+# crates/sdk/src/lib.rs (display_source, ADR 0012/0015), plugins/thumbnail (cache/thumbnails),
+# crates/host/src/pipeline.rs (process -> Storage::save_document)
 ...@_classes
 
 direction: right

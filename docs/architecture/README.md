@@ -31,7 +31,7 @@ Each `.d2` file names its sources in its header comment. The main ones:
 - `crates/host/src/`: `main.rs`, `config.rs`, `pipeline.rs`, `runtime.rs`, `component.rs`, `capabilities.rs`, `kv.rs`, `storage.rs`, `watcher.rs`, `reprocess.rs`, `server.rs`
 - `crates/sdk/src/lib.rs` (`display_source`)
 - `crates/host/migrations/20261125000000_init.sql`, `crates/host/migrations/20261130000000_kv_store.sql`
-- ADRs 0003, 0004, 0007, 0010–0017
+- ADRs 0003, 0004, 0006–0018, 0020
 
 ## Rendering
 

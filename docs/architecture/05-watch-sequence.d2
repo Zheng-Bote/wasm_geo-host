@@ -28,7 +28,7 @@ seq: "flagme-host watch <DIR>" {
     shape: edge-group
     worker -> pipeline: "process(doc)"
     pipeline -> storage: "save_document"
-    worker -> fs: "file into target library\n(year/month/country/city)"
+    worker -> fs: "with --target-dir: file into target library\n(year/month/country/city), save new path"
     worker -> watcher: "line: Processed …"
   }
 

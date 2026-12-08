@@ -1,7 +1,7 @@
 # 04 · Process one photo — how does a plugin call cross the sandbox?
 # Sources: crates/host/src/main.rs (process), crates/host/src/pipeline.rs (process, run),
 # crates/host/src/runtime.rs (execute_plugin), crates/host/src/component.rs (fresh Store per call),
-# crates/host/src/capabilities.rs (check_capability, '..' rejection), crates/host/src/storage.rs (save_document)
+# crates/host/src/capabilities.rs (check_capability; '..' paths fail with PluginError::Io), crates/host/src/storage.rs (save_document)
 ...@_classes
 
 seq: "flagme-host process photo.jpg --config config.yaml" {
@@ -28,9 +28,13 @@ seq: "flagme-host process photo.jpg --config config.yaml" {
       shape: edge-group
       caps -> guest: "result"
     }
-    "denied or '..' path": {
+    "no grant": {
       shape: edge-group
       caps -> guest: "capability-denied" {class: fallback}
+    }
+    "path contains '..'": {
+      shape: edge-group
+      caps -> guest: "io: path traversal forbidden" {class: fallback}
     }
     guest -> runtime: "doc or plugin-error"
   }

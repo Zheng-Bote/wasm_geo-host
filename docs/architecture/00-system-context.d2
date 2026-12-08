@@ -35,7 +35,7 @@ openmeteo: Open-Meteo Archive {
   label: "Open-Meteo Archive\nhistorical weather"
 }
 
-user -> system: runs process · stream · watch · search · reprocess (CLI) {class: flow}
+user -> system: runs process · stream · watch · search · similar ·\nserve · reprocess · kv clear (CLI) {class: flow}
 browser -> system: queries REST / GeoJSON, web UI (HTTP) {class: flow}
 import -> system: delivers new files (notify) {class: flow}
 system -> library: files photos by time and place {class: flow}

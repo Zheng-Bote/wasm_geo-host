@@ -60,7 +60,7 @@ All architecture diagrams (system context as D2 and C4, building blocks, pipelin
 
 *Role-scoped data flow across the 12-stage pipeline: the host first validates stage ordering and capability grants before running metadata extraction, upright working-image conversion (`image-convert` → unredacted `cache/working/`), and the 8 enrichment/ML stages (reverse geocoding, CLIP tagging, duplicate hashing, timeline, weather, PP-OCRv5, and 4-orientation YuNet face detection). `privacy-redact` acts as the fail-closed privacy gate for faces, licence plates, and GPS fuzzing; `thumbnail` reads exclusively via `display_source` to emit redacted AVIF previews before `Storage` commits the document to `media.db`.*
 
-Every media file is passed as a `UnifiedDocument` through the configured plugin pipeline:
+Every media file is passed as a `UnifiedDocument` through the plugin pipeline configured in `config.yaml`; [arc42 §6](docs/arc42.md#section-runtime-view) explains each stage and the privacy gate.
 
 ---
 

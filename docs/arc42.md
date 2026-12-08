@@ -10,7 +10,7 @@ Geändert: deutsche Übersetzung der Gliederung, Hilfetexte gekürzt (SDD Studio
 
 # Architekturdokumentation — wasm_geo-host
 
-Gliederung nach dem [arc42](https://arc42.org)-Template 9.1 (© Dr. Peter Hruschka, Dr. Gernot Starke und Mitwirkende), lizenziert unter [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); deutsche Fassung der Gliederung. `release:` im Kopf nennt den Stand, den diese Seite beschreibt. Diagramme in [Mermaid](https://mermaid.js.org).
+Gliederung nach dem [arc42](https://arc42.org)-Template 9.1 (© Dr. Peter Hruschka, Dr. Gernot Starke und Mitwirkende), lizenziert unter [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); deutsche Fassung der Gliederung. `release:` im Kopf nennt den Stand, den diese Seite beschreibt. Diagramme als D2-Quellen und C4-Modell (Structurizr) in `docs/architecture/` (ADR 0020).
 
 # Einführung und Ziele {#section-introduction-and-goals}
 
@@ -97,12 +97,12 @@ Die Priorität hat der Maintainer festgelegt (Quelle: Entscheidung des Maintaine
 
 ## Fachlicher Kontext {#_business_context}
 
-Nutzer übergeben Fotos und bekommen angereicherte Dokumente, Suchergebnisse und eine Karten- und Galerieansicht zurück. Externe Dienste liefern Ortsnamen und Wetterdaten (Quelle: `README.md`, Diagramm *Architecture (C4 Model)*; `docs/archive/design/weather-enrich.md:20-35`).
+Nutzer übergeben Fotos und bekommen angereicherte Dokumente, Suchergebnisse und eine Karten- und Galerieansicht zurück. Externe Dienste liefern Ortsnamen und Wetterdaten (Quelle: `crates/host/src/main.rs`, `crates/host/src/server.rs`, `plugins/reversegeo`, `plugins/weather-enrich`; `docs/archive/design/weather-enrich.md:20-35`).
 
 ![Systemkontext (D2)](architecture/00-system-context.svg)
 
 - Im Mittelpunkt steht `flagme-host` als ein System: das Host-Binary mit den 12 Wasm-Plugins.
-- Menschen nutzen es über die CLI (`process`, `stream`, `watch`, `search`, `reprocess`) oder über HTTP (REST, GeoJSON, Web-UI).
+- Menschen nutzen es über die CLI (`process`, `stream`, `watch`, `search`, `similar`, `serve`, `reprocess`, `kv clear`) oder über HTTP (REST, GeoJSON, Web-UI).
 - Dateien kommen aus dem Importordner und landen in der Zielbibliothek (Jahr/Monat/Land/Stadt); Dokumente stehen in `media.db`.
 - Nach außen gehen nur zwei HTTPS-Verbindungen, beide nur mit dem Grant `http` (ADR 0007): Open-Meteo für Wetter und Nominatim als Rückfall, wenn das eingebettete GeoNames-Verzeichnis keinen Ort liefert (ADR 0006, ADR 0008; rot gestrichelt).
 
@@ -204,7 +204,7 @@ Quelle: `crates/host/src/main.rs`, `crates/host/src/pipeline.rs` (`process`, `ru
 ![Ein Foto verarbeiten (D2)](architecture/04-process-sequence.svg)
 
 - Je Stufe bekommt der Gast einen frischen `Store` mit Speicher- und Zeitgrenze (ADR 0003).
-- Jeder Zugriff auf Datei, HTTP oder KV geht an den `CapabilityManager`; fehlt der Grant oder enthält ein Pfad `..`, kommt `capability-denied` zurück (rot).
+- Jeder Zugriff auf Datei, HTTP oder KV geht an den `CapabilityManager`; fehlt der Grant, kommt `capability-denied` zurück, enthält ein Pfad `..`, ein `io`-Fehler (beides rot).
 - Gespeichert wird erst nach der letzten Stufe, in einer Transaktion.
 
 **Grenzüberschreitung eines Gasts**
@@ -286,7 +286,7 @@ offen: keine weiteren Infrastrukturelemente belegt.
 - **Capabilities je Plugin:** Die Grants aus `config.yaml` als Matrix. Ein Grant gilt für eine ganze Capability: `filesystem` erlaubt `fs-read`, `fs-write` und `fs-modified` zusammen; einen reinen Lese-Grant gibt es nicht. Kein Plugin hat `secrets` (Quelle: `config.yaml`, `wit/media-plugin.wit`, `crates/host/src/capabilities.rs`).
 
   ![Capability-Matrix (D2)](architecture/08-capability-matrix.svg)
-- **Datenhaltung in `media.db`:** `photos` ist der Kern; `documents_store` hält das ganze Dokument als JSON, die übrigen Tabellen spiegeln Teile davon für Abfragen und Suche (FTS5 in `photos_fts`). Alle Fremdschlüssel haben `ON DELETE CASCADE`, sind aber ausgeschaltet (ADR 0016); `kv_store` hat keinen Fremdschlüssel (ADR 0017). Das Diagramm fasst die 1:1- und 1:n-Tabellen je Foto zusammen (Quelle: `crates/host/migrations/*.sql`).
+- **Datenhaltung in `media.db`:** `photos` ist der Kern; `documents_store` hält das ganze Dokument als JSON, die übrigen Tabellen spiegeln Teile davon für Abfragen und Suche (FTS5 in `photos_fts`). Alle Fremdschlüssel auf `photos(id)` haben `ON DELETE CASCADE`, `faces.person_id` nicht; durchgesetzt wird keiner, weil `foreign_keys` aus ist (ADR 0016); `kv_store` hat keinen Fremdschlüssel (ADR 0017). Das Diagramm fasst die 1:1- und 1:n-Tabellen je Foto zusammen (Quelle: `crates/host/migrations/*.sql`).
 
   ![Datenbankschema (D2)](architecture/09-database-schema.svg)
 - **Architekturdiagramme:** Jedes Diagramm hat genau eine Quelle in `docs/architecture/` (D2, C4 System Context mit Structurizr) und ein committetes SVG; `docs/architecture/render.sh` erzeugt alle neu (ADR 0020, Index in `docs/architecture/README.md`).

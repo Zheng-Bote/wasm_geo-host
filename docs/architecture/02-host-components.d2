@@ -42,10 +42,14 @@ cli -> pipeline: process / stream {class: flow}
 cli -> entry.watcher: watch {class: flow}
 cli -> entry.reprocess: reprocess {class: flow}
 cli -> entry.server: serve {class: flow}
+cli -> persistence.storage: search · similar {class: flow}
+cli -> persistence.kv: kv clear {class: flow}
 entry.watcher -> pipeline: runs {class: flow}
+entry.watcher -> persistence.storage: checks SHA-256, records filed path {class: flow}
 entry.reprocess -> pipeline: runs {class: flow}
 pipeline -> sandbox.runtime: executes stages {class: flow}
 sandbox.runtime -> sandbox.engine: instantiates components {class: flow}
+sandbox.runtime -> persistence.kv: prunes other generations at start {class: flow}
 sandbox.engine -> sandbox.caps: routes host calls {class: flow}
 sandbox.caps -> persistence.kv: reads and writes kv {class: flow}
 pipeline -> persistence.storage: saves documents {class: flow}

@@ -6,7 +6,7 @@ workspace "wasm_geo-host" "C4 System Context of flagme-host" {
     !identifiers hierarchical
 
     model {
-        user = person "User" "Runs the CLI on the host node: process, stream, watch, search, reprocess."
+        user = person "User" "Runs the CLI on the host node: process, stream, watch, search, similar, serve, reprocess, kv clear."
         client = person "Browser / API client" "Browses the photo map and queries the REST / GeoJSON API."
 
         system = softwareSystem "flagme-host" "Organises and enriches photos by time and place; host binary plus 12 sandboxed Wasm plugins." {
