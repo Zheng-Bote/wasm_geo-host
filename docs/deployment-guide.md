@@ -2,9 +2,9 @@
 
 ## Architecture Overview
 
-![WASM Geo Host Single-Node Deployment](img/deployment.svg)
+![WASM Geo Host Single-Node Deployment](architecture/07-deployment.svg)
 
-*Single-node deployment topology: `flagme-host` runs as a self-contained Rust binary with embedded Wasmtime and bundled SQLite (`rusqlite`), loading the 12 `WIT 0.4` Wasm components and the external CLIP ONNX model from disk. On the local encrypted volume, `media.db` stores library metadata, FTS5 indexes, vector embeddings, and the plugin `kv_store`, `cache/thumbnails/` holds redacted AVIF previews, `cache/components/` (`0700`) caches compiled Wasm modules, and `cache/working/` holds sensitive **unredacted** working JPEGs that are never served over HTTP ([ADR 0011](adr/0011-working-image-pure-rust-decoders.md)). Outbound HTTPS (`Nominatim` and `Open-Meteo`) is performed exclusively in-process via `ureq` against the system CA store ([ADR 0007](adr/0007-http-client-rust.md)).*
+*Single-node deployment topology: `flagme-host` runs as a self-contained Rust binary with embedded Wasmtime and bundled SQLite (`rusqlite`), loading the 12 `WIT 0.4` Wasm components and the external CLIP ONNX model from disk. On the local volume (unencrypted, see [security notes](security_de.md)), `media.db` stores library metadata, FTS5 indexes, vector embeddings, and the plugin `kv_store`, `cache/thumbnails/` holds redacted AVIF previews, `cache/components/` (`0700`) caches compiled Wasm modules, and `cache/working/` holds sensitive **unredacted** working JPEGs that are never served over HTTP ([ADR 0011](adr/0011-working-image-pure-rust-decoders.md)). Outbound HTTPS (`Nominatim` and `Open-Meteo`) is performed exclusively in-process via `ureq` against the system CA store ([ADR 0007](adr/0007-http-client-rust.md)).*
 
 WASM Geo Host is deployed as a single, self-contained binary (`flagme-host`) accompanied by:
 - Configuration file (`config.yaml`)
@@ -67,6 +67,6 @@ Runtime requirements on the host system: for plugins with the `http` grant, the 
 
 ## Database Schema Overview
 
-![SQLite media.db Core Database Schema](img/database-schema.svg)
+![SQLite media.db Core Database Schema](architecture/09-database-schema.svg)
 
-*Core persistence subsystem of `media.db` (5 of 16 tables defined in `crates/host/migrations/20261125000000_init.sql` and `20261130000000_kv_store.sql`; additional child tables store `metadata`, `locations`, `thumbnails`, `ai_tags`, `duplicates`, `timelines`, `privacy_redactions`, `weather`, `ocr_texts`, `ocr_regions`, and the `photos_fts` virtual table). `documents_store`, `faces`, and `photo_embeddings` reference `photos(id)` with `ON DELETE CASCADE`; at runtime `PRAGMA foreign_keys` stays `OFF` ([ADR 0016](adr/0016-storage-rusqlite.md)) and `Storage::replace_document` deletes and re-inserts all child rows explicitly within a single `BEGIN IMMEDIATE` transaction. `kv_store` ([ADR 0017](adr/0017-persistent-kv.md)) is intentionally decoupled from `photos` and keys cached plugin entries by `(plugin, key)` with automatic invalidation on `generation` changes.*
+*Core persistence subsystem of `media.db` (all 18 tables defined in `crates/host/migrations/20261125000000_init.sql` and `20261130000000_kv_store.sql`; the 1:1 and 1:n child tables per photo are grouped, `photos_fts` is the FTS5 virtual table). All per-photo tables reference `photos(id)` with `ON DELETE CASCADE`; at runtime `PRAGMA foreign_keys` stays `OFF` ([ADR 0016](adr/0016-storage-rusqlite.md)) and `Storage::replace_document` deletes and re-inserts all child rows explicitly within a single `BEGIN IMMEDIATE` transaction. `kv_store` ([ADR 0017](adr/0017-persistent-kv.md)) is intentionally decoupled from `photos` and keys cached plugin entries by `(plugin, key)` with automatic invalidation on `generation` changes.*

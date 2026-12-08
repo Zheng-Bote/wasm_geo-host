@@ -99,15 +99,20 @@ Die Priorität hat der Maintainer festgelegt (Quelle: Entscheidung des Maintaine
 
 Nutzer übergeben Fotos und bekommen angereicherte Dokumente, Suchergebnisse und eine Karten- und Galerieansicht zurück. Externe Dienste liefern Ortsnamen und Wetterdaten (Quelle: `README.md`, Diagramm *Architecture (C4 Model)*; `docs/archive/design/weather-enrich.md:20-35`).
 
-```mermaid
-flowchart LR
-    Nutzer["Nutzer / Browser / Import-Client"] -->|"Fotos, Suchanfragen"| System["flagme-host"]
-    System -->|"UnifiedDocument (JSON), Treffer, Web-UI"| Nutzer
-    Import["Importordner"] -->|"neue Dateien"| System
-    System -->|"Ordnen nach Zeit und Ort"| Bibliothek["Zielbibliothek"]
-    System -->|"Reverse Geocoding"| Nominatim["Nominatim (OSM)"]
-    System -->|"historisches Wetter"| OpenMeteo["Open-Meteo Archive API"]
-```
+![Systemkontext (D2)](architecture/00-system-context.svg)
+
+- Im Mittelpunkt steht `flagme-host` als ein System: das Host-Binary mit den 12 Wasm-Plugins.
+- Menschen nutzen es über die CLI (`process`, `stream`, `watch`, `search`, `reprocess`) oder über HTTP (REST, GeoJSON, Web-UI).
+- Dateien kommen aus dem Importordner und landen in der Zielbibliothek (Jahr/Monat/Land/Stadt); Dokumente stehen in `media.db`.
+- Nach außen gehen nur zwei HTTPS-Verbindungen, beide nur mit dem Grant `http` (ADR 0007): Open-Meteo für Wetter und Nominatim als Rückfall, wenn das eingebettete GeoNames-Verzeichnis keinen Ort liefert (ADR 0006, ADR 0008; rot gestrichelt).
+
+Dieselbe Abgrenzung als C4 System Context (Structurizr, Quelle `architecture/structurizr/workspace.dsl`), mit Legende:
+
+![System Context (C4)](architecture/structurizr/SystemContext.svg)
+
+![Legende System Context](architecture/structurizr/SystemContext-key.svg)
+
+Das D2-Diagramm ist die kompakte Projektansicht mit den Klassen aller Diagramme; die C4-Ansicht folgt der C4-Notation (Person, Software System, Beschreibung und Technologie je Beziehung) für Leser außerhalb des Projekts. Inhaltlich sind beide gleich.
 
 ## Technischer Kontext {#_technical_context}
 
@@ -137,16 +142,12 @@ flowchart LR
 
 ## Whitebox Gesamtsystem {#_whitebox_overall_system}
 
-```mermaid
-flowchart TB
-    Host["crates/host (flagme-host)"] -->|"lädt, ruft über WIT"| Plugins["plugins/* (12 Wasm-Komponenten)"]
-    Host --> Models["crates/models (UnifiedDocument)"]
-    Host --> SDK["crates/sdk (flagme-sdk)"]
-    Plugins --> SDK
-    SDK --> Models
-    WIT["wit/media-plugin.wit"] -.->|"Vertrag"| Host
-    WIT -.->|"Vertrag"| SDK
-```
+![Bausteine (D2)](architecture/01-building-blocks.svg)
+
+- Der Host lädt die Plugins und ruft sie nur über den WIT-Vertrag `wasmgeohost:media@0.4.0` auf (ADR 0003, ADR 0015).
+- Plugins hängen nur vom SDK ab; das SDK reicht `UnifiedDocument` aus `crates/models` weiter (Verfassung, Architektur 1–3).
+- `wit/media-plugin.wit` ist der Vertrag für Host und SDK (gestrichelt); er wird nicht kompiliert, sondern gebunden.
+- `tools/*` laufen nur beim Bauen und erzeugen eingebettete Daten (`places.bin`, `labels.bin`).
 
 | Baustein | Verantwortung | Quelle |
 |---|---|---|
@@ -160,22 +161,12 @@ flowchart TB
 
 Innere Struktur von `crates/host`:
 
-```mermaid
-flowchart TB
-    Main["main.rs (CLI)"] --> Config["config.rs (AppConfig)"]
-    Main --> Pipeline["pipeline.rs (Pipeline)"]
-    Main --> Watcher["watcher.rs (DirectoryWatcher)"]
-    Main --> Reprocess["reprocess.rs (reprocess)"]
-    Main --> Server["server.rs (Axum, rust-embed)"]
-    Watcher --> Pipeline
-    Reprocess --> Pipeline
-    Reprocess --> Storage
-    Pipeline --> Runtime["runtime.rs (PluginRuntime)"]
-    Pipeline --> Storage["storage.rs (Storage)"]
-    Runtime --> Component["component.rs (ComponentEngine)"]
-    Component --> Caps["capabilities.rs (CapabilityManager)"]
-    Server --> Storage
-```
+![Host-Komponenten (D2)](architecture/02-host-components.svg)
+
+- `main.rs` verteilt die Unterbefehle; `process`/`stream`, `watch` und `reprocess` laufen alle durch dieselbe `Pipeline`.
+- Die Wasm-Ausführung (grün gestrichelt) kapselt `PluginRuntime`, `ComponentEngine` und `CapabilityManager`; jeder Host-Aufruf eines Gasts geht durch die Grant-Prüfung.
+- Persistenz hat zwei Wege in `media.db`: `Storage` für Dokumente, `KvStore` für die Capability `kv` (ADR 0016, ADR 0017).
+- Der Web-Server liest nur über `Storage`, er ruft keine Plugins auf.
 
 | Baustein | Verantwortung | Quelle |
 |---|---|---|
@@ -195,32 +186,26 @@ offen: keine weitere Verfeinerung nötig, solange keine Quelle sie verlangt.
 
 # Laufzeitsicht {#section-runtime-view}
 
+**Pipeline und Privacy-Gate** (Reihenfolge aus `config.yaml`)
+
+Quelle: `config.yaml` (`pipeline`), `crates/host/src/config.rs` (`validate_privacy_order`), `crates/sdk/src/lib.rs` (`display_source`), ADR 0011, ADR 0012, ADR 0015.
+
+![Pipeline (D2)](architecture/03-pipeline-flow.svg)
+
+- Die zwölf Stufen laufen in der Reihenfolge von `config.pipeline`; die Nummern im Diagramm sind die Reihenfolge von `config.yaml`.
+- `image-convert` schreibt das ungeschwärzte Arbeitsbild nach `cache/working`; alle Bild-Plugins lesen es (ADR 0011).
+- `thumbnail` muss nach `privacy-redact` laufen, sonst lehnt der Host die Konfiguration ab (ADR 0012).
+- `display_source` liefert das geschwärzte Bild, das Arbeitsbild, wenn nichts zu schwärzen war, oder nichts, wenn das Schwärzen von Gesichtern oder Kennzeichen scheiterte; dann entstehen keine Thumbnails (fail closed, rot; ADR 0012, ADR 0015).
+
 **Ein Foto verarbeiten** (`flagme-host process <FILE>`; `stream` nimmt denselben Weg)
 
 Quelle: `crates/host/src/main.rs`, `crates/host/src/pipeline.rs` (`process`, `run`), `crates/host/src/component.rs`, `docs/pipeline_host_supervisor.md` §1.
 
-```mermaid
-sequenceDiagram
-    actor Nutzer
-    participant CLI as "main.rs"
-    participant RT as "PluginRuntime"
-    participant P as "Pipeline"
-    participant G as "Plugin-Komponente"
-    participant C as "CapabilityManager"
-    participant S as "Storage"
-    Nutzer->>CLI: "process photo.jpg --config config.yaml"
-    CLI->>RT: "new(config): Komponenten laden und prüfen"
-    CLI->>P: "process(UnifiedDocument)"
-    loop "je Stufe aus config.pipeline"
-        P->>RT: "execute_plugin(name, doc)"
-        RT->>G: "process(doc, settings) in frischem Store"
-        G->>C: "fs-read / http-get / kv-*"
-        C-->>G: "Ergebnis oder capability-denied"
-        G-->>RT: "doc oder plugin-error"
-    end
-    P->>S: "save_document(doc)"
-    CLI-->>Nutzer: "Dokument-JSON (stdout), Warnungen (stderr)"
-```
+![Ein Foto verarbeiten (D2)](architecture/04-process-sequence.svg)
+
+- Je Stufe bekommt der Gast einen frischen `Store` mit Speicher- und Zeitgrenze (ADR 0003).
+- Jeder Zugriff auf Datei, HTTP oder KV geht an den `CapabilityManager`; fehlt der Grant oder enthält ein Pfad `..`, kommt `capability-denied` zurück (rot).
+- Gespeichert wird erst nach der letzten Stufe, in einer Transaktion.
 
 **Grenzüberschreitung eines Gasts**
 
@@ -230,30 +215,11 @@ Ein Gast, der `max_memory_bytes` oder `timeout_ms` überschreitet, endet mit ein
 
 Quelle: `crates/host/src/watcher.rs` (`run`, `debounce`, `process_single_file`, `report_result`), `docs/archive/design/directory-watcher.md`, `docs/archive/design/watch-summary.md`, `docs/archive/design/watch-debounce.md`.
 
-```mermaid
-sequenceDiagram
-    participant FS as "Importordner"
-    participant W as "DirectoryWatcher"
-    participant D as "Entpreller"
-    participant Wk as "Worker"
-    participant S as "Storage"
-    participant P as "Pipeline"
-    W->>FS: "erster Scan: unterstützte und ignorierte Dateien zählen"
-    W->>Wk: "Dateien des ersten Scans"
-    FS->>D: "notify-Ereignisse (Create/Modify/Remove)"
-    D->>D: "warten, bis settle_ms ohne Ereignis, Größe und Änderungszeit gleich"
-    D->>Wk: "fertig geschriebene Datei, einmal je Kopie"
-    Wk->>S: "document_id_for_sha256(hash)?"
-    alt "bereits verarbeitet"
-        Wk-->>W: "Zeile Skipped … already ingested as <id>"
-    else "neu"
-        Wk->>P: "process(doc)"
-        P->>S: "save_document"
-        Wk->>FS: "in Zielbibliothek ordnen (Jahr/Monat/Land/Stadt)"
-        Wk-->>W: "Zeile Processed …"
-    end
-    Wk-->>W: "letzte Datei des ersten Scans: genau eine Zusammenfassung"
-```
+![Importordner überwachen (D2)](architecture/05-watch-sequence.svg)
+
+- Der Entpreller gibt eine Datei erst frei, wenn sie `settle_ms` lang unverändert war, und einmal je Kopie.
+- Duplikate erkennt der Worker am SHA-256, bevor die Pipeline läuft.
+- Nach dem ersten Scan gibt es genau eine Zusammenfassung.
 
 Mit `--once` gibt es keinen Beobachter und keinen Entpreller: Der erste Scan wird verarbeitet, die Zusammenfassung endet auf `done`, und der Exit-Code ist 1, wenn eine Datei fehlschlug (seit 0.6.0). Mehrere Worker speichern gleichzeitig; jeder wartet auf die Sperre des anderen, und ein gescheitertes Speichern ergibt eine `Failed`-Zeile (seit 0.7.0, #91).
 
@@ -261,30 +227,11 @@ Mit `--once` gibt es keinen Beobachter und keinen Entpreller: Der erste Scan wir
 
 Quelle: `crates/host/src/reprocess.rs`, `crates/host/src/storage.rs` (`replace_document`), ADR 0014, `docs/archive/prd/reprocess.md`.
 
-```mermaid
-sequenceDiagram
-    actor Nutzer
-    participant R as "reprocess"
-    participant S as "Storage"
-    participant FS as "Original / Anzeige-Dateien"
-    participant P as "Pipeline"
-    Nutzer->>R: "reprocess --all --config config.yaml"
-    R->>S: "document_ids() / get_document(id)"
-    R->>FS: "Original am gespeicherten Pfad lesen, SHA-256 vergleichen"
-    alt "fehlt oder geändert"
-        R-->>Nutzer: "Zeile Skipped …"
-    else "passt"
-        R->>P: "run(neues Dokument mit gespeicherter ID)"
-        alt "Stufe bricht ab"
-            R-->>Nutzer: "Zeile Failed …, media.db unverändert"
-        else "Erfolg"
-            R->>S: "replace_document: alle Zeilen löschen und neu schreiben, eine Transaktion"
-            R->>FS: "nicht mehr referenzierte Thumbnails und geschwärzte Bilder löschen"
-            R-->>Nutzer: "Zeile Processed …"
-        end
-    end
-    R-->>Nutzer: "Zusammenfassung, Exit-Code 0/1"
-```
+![Bestand neu verarbeiten (D2)](architecture/06-reprocess-sequence.svg)
+
+- Neu verarbeitet wird nur, wenn das Original am gespeicherten Pfad noch denselben SHA-256 hat (ADR 0014).
+- Bricht eine Stufe ab, bleibt `media.db` unverändert (rot); Dateien früherer Stufen können schon neu sein (Risiko 18).
+- Bei Erfolg ersetzt `replace_document` alle Zeilen in einer Transaktion, danach werden nicht mehr referenzierte Anzeige-Dateien gelöscht.
 
 # Verteilungssicht {#section-deployment-view}
 
@@ -292,19 +239,13 @@ sequenceDiagram
 
 Ein Knoten mit dem Host-Binary, den Plugin-Komponenten, der Konfiguration und der SQLite-Datenbank (Quelle: `docs/deployment-guide.md`, `dist/`-Aufbau aus `Makefile:85`).
 
-```mermaid
-flowchart LR
-    subgraph Knoten["Rechner (z. B. macOS arm64)"]
-        Host["bin/flagme-host"]
-        Komp["plugins/flagme_plugin_*.wasm"]
-        Conf["config.yaml (plugin_dir)"]
-    end
-    Host -->|"lädt"| Komp
-    Host -->|"liest"| Conf
-    Host -->|"SQLite im Prozess (rusqlite)"| DB[("media.db")]
-    Host -->|"http-Capability (ureq, TLS)"| Web["Nominatim, Open-Meteo"]
-    Host --> Cache[("cache/ (Vorschaubilder, geschwärzte Bilder)")]
-```
+![Verteilung (D2)](architecture/07-deployment.svg)
+
+- Ein Knoten: `bin/flagme-host`, die 12 Komponenten in `plugins/`, `config*.yaml` und die Modelldatei von CLIP in `models/` (ADR 0010).
+- `serve` bindet ohne `--bind` an `0.0.0.0:8080`, also an alle Schnittstellen (siehe Risiko 25).
+- Rot markiert sind die schutzbedürftigen Ablagen: `cache/working` mit ungeschwärzten Arbeitsbildern (Risiko 13) sowie Import- und Zielordner mit den Originalen. Ausgeliefert werden nur Thumbnails (ADR 0012).
+- `cache/components` ist eine Vertrauensgrenze (`0700`, ADR 0004).
+- Ins Netz geht nur der Host-Prozess mit `ureq` und System-Zertifikaten, und nur für Plugins mit Grant `http` (ADR 0007).
 
 Die Release-Pakete erzeugt `make release`:
 - `complete-bundle`;
@@ -342,6 +283,14 @@ offen: keine weiteren Infrastrukturelemente belegt.
 - **Versionierung:** Alle Crates teilen die Workspace-Version. Plugins melden sie über `CARGO_PKG_VERSION`. Der WIT-Vertrag hat eine eigene Version (`@0.4.0` seit dem Kennzeichen-Schwärzen, ADR 0015; `@0.3.0` seit dem Arbeitsbild, ADR 0011; vorher `@0.2.0`) (Quelle: `CHANGELOG.md`, `wit/media-plugin.wit:1`).
 - **Test-Nachweis:** Jeder Test nennt sein Akzeptanzkriterium. Die Host-Tests laufen gegen die gebauten Komponenten (Quelle: `constitution.md:26`, `crates/host/tests/common/mod.rs`).
 
+- **Capabilities je Plugin:** Die Grants aus `config.yaml` als Matrix. Ein Grant gilt für eine ganze Capability: `filesystem` erlaubt `fs-read`, `fs-write` und `fs-modified` zusammen; einen reinen Lese-Grant gibt es nicht. Kein Plugin hat `secrets` (Quelle: `config.yaml`, `wit/media-plugin.wit`, `crates/host/src/capabilities.rs`).
+
+  ![Capability-Matrix (D2)](architecture/08-capability-matrix.svg)
+- **Datenhaltung in `media.db`:** `photos` ist der Kern; `documents_store` hält das ganze Dokument als JSON, die übrigen Tabellen spiegeln Teile davon für Abfragen und Suche (FTS5 in `photos_fts`). Alle Fremdschlüssel haben `ON DELETE CASCADE`, sind aber ausgeschaltet (ADR 0016); `kv_store` hat keinen Fremdschlüssel (ADR 0017). Das Diagramm fasst die 1:1- und 1:n-Tabellen je Foto zusammen (Quelle: `crates/host/migrations/*.sql`).
+
+  ![Datenbankschema (D2)](architecture/09-database-schema.svg)
+- **Architekturdiagramme:** Jedes Diagramm hat genau eine Quelle in `docs/architecture/` (D2, C4 System Context mit Structurizr) und ein committetes SVG; `docs/architecture/render.sh` erzeugt alle neu (ADR 0020, Index in `docs/architecture/README.md`).
+
 # Architekturentscheidungen {#section-design-decisions}
 
 | ADR | Entscheidung |
@@ -365,6 +314,7 @@ offen: keine weiteren Infrastrukturelemente belegt.
 | [0017](adr/0017-persistent-kv.md) | Die Capability `kv` speichert in der Tabelle `kv_store` von `media.db`; der Host trennt nach Plugin und nach Generation (SHA-256 aus Version der Komponente und Settings), löscht beim Start Einträge anderer Generationen, begrenzt Schlüssel auf 1 KiB und Werte auf 8 MiB; `flagme-host kv clear` leert den Speicher. (Seit 0.9.0.) |
 | [0018](adr/0018-rotated-face-detection.md) | `face-detection` führt YuNet nach einmaligem Skalieren in allen vier 90°-Drehungen (0°, 90°, 180°, 270°) aus, bildet alle Kandidaten zurück und führt sie per NMS (IoU 0,3, `SCORE_THRESHOLD = 0.7`) zusammen; WIT und Profile bleiben unverändert. |
 | [0019](adr/0019-rust-code-invariants-constitution.md) | Die Code-Invarianten stehen in der Verfassung (_Strikte Regeln_ 5–7): kein `.unwrap()`/`.expect()` im Produktionscode, idiomatischer Stil, vor dem Merge grüne `cargo clippy -D warnings`, `cargo test` und `cargo fmt`. `AGENTS.md` führt nur die Arbeitsweise. |
+| [0020](adr/0020-architecture-diagrams-d2.md) | Architekturdiagramme liegen als D2-Quellen mit gerenderten SVGs in `docs/architecture/`, der System Context zusätzlich als C4-Ansicht mit Structurizr; arc42 bindet die SVGs ein und erklärt sie, Mermaid-Blöcke und Bilder in `docs/img` entfallen; Beschriftungen englisch. |
 
 # Qualitätsanforderungen {#section-quality-scenarios}
 
@@ -460,6 +410,10 @@ Die Punkte 17–20 sind mit 0.7.0 hinzugekommen; ihre Einordnung am Ende hat der
 Die Punkte 21–23 sind mit 0.8.0 hinzugekommen; ihre Einordnung am Ende hat der Maintainer am 2026-11-29 bestätigt.
 
 24. **Gesichter außerhalb der Modellgrenzen von YuNet** (Ziel 1, neu dokumentiert mit ADR 0018): `face-detection` erkennt seit ADR 0018 auch seitlich (90°/270°) und auf dem Kopf (180°) liegende Gesichter. Sehr kleine, stark verdeckte, stark unscharfe oder reine Profilgesichter sowie ungünstige Zwischenwinkel, die YuNet in keiner der vier 90°-Drehungen mit Score ≥ 0,7 findet, bleiben ungeschwärzt (Quelle: ADR 0018, *Konsequenzen*; `docs/security_de.md`). Bestände aus Läufen vor ADR 0018 mit gedrehten Gesichtern benötigen `flagme-host reprocess --all` (ADR 0014).
+
+25. **Web-Server bindet standardmäßig an alle Schnittstellen** (Ziel 1, gefunden mit ADR 0020): Ohne `--bind` lauscht `serve` auf `0.0.0.0:8080` (`crates/host/src/main.rs`, `serve`). Die Minderung aus Punkt 20 (Betrieb auf `127.0.0.1`) greift also nur, wenn der Betreiber `--bind 127.0.0.1` angibt. Offen: Standard ändern oder in README und Deployment-Guide deutlich machen.
+
+Punkt 25 ist mit ADR 0020 hinzugekommen; seine Einordnung am Ende hat der Maintainer am 2026-12-08 bestätigt.
 
 # Glossar {#section-glossary}
 
