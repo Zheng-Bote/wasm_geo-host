@@ -1,0 +1,44 @@
+# 07 · Deployment — what runs on the single node, and what must be protected?
+# Sources: docs/deployment-guide.md, Makefile (dist/, release), config.yaml (plugin_dir, database_path,
+# component_cache_dir), crates/host/src/main.rs (serve: --port 8080, --bind 0.0.0.0 default),
+# crates/host/src/component.rs (prepare_cache_dir, 0700, ADR 0004), plugins/image-convert (cache/working),
+# plugins/thumbnail + plugins/privacy-redact (cache/thumbnails), ADR 0007 (ureq, system CA), ADR 0010 (models/)
+...@_classes
+
+direction: right
+
+browser: "Browser / API client" {class: actor}
+
+node: "Host node (Linux or macOS)" {
+  class: boundary
+  direction: down
+
+  host: "bin/flagme-host\nserve :8080 (bind 0.0.0.0 by default)\nworker pool for watch" {class: internal}
+  conf: "config*.yaml\npipeline · grants · limits" {class: internal}
+
+  components: "plugins/\n12 × flagme_plugin_*.wasm\n(YuNet, PP-OCRv5, GeoNames embedded)" {class: guest}
+  models: "models/\nCLIP ViT-B/32 int8 (make models)" {class: store}
+
+  data: "Local volume" {
+    class: group
+    grid-columns: 2
+    db: "media.db\nFTS5 · kv_store" {class: store}
+    compcache: "cache/components/\ncompiled code (0700)" {class: store}
+    working: "cache/working/\nunredacted, never served" {class: sensitive}
+    displays: "cache/thumbnails/\nthumbnails + redacted images" {class: store}
+    library: "Import folder ·\ntarget library" {class: sensitive}
+  }
+}
+
+apis: "Nominatim (OSM)\nOpen-Meteo Archive" {class: external}
+
+browser -> node.host: HTTP {class: flow}
+node.host -> node.conf: reads {class: flow}
+node.host -> node.components: loads {class: flow}
+node.components -> node.models: read via filesystem grant {class: contract}
+node.host -> node.data.db: SQLite in process (rusqlite) {class: flow}
+node.host -> node.data.compcache: caches compiled components {class: flow}
+node.host -> node.data.working: writes for plugins {class: flow}
+node.host -> node.data.displays: serves thumbnails only {class: flow}
+node.host -> node.data.library: watches and files photos {class: flow}
+node.host -> apis: HTTPS (ureq, system CA, http grant) {class: flow}

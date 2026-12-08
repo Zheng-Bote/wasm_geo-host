@@ -1,0 +1,36 @@
+# 05 · Watch an import folder — when is a new file processed, and when is it skipped?
+# Sources: crates/host/src/watcher.rs (run, debounce, process_single_file, report_result, InFlightGuard),
+# crates/host/src/storage.rs (document_id_for_sha256, save_document)
+...@_classes
+
+seq: "flagme-host watch <DIR>" {
+  shape: sequence-diagram
+
+  fs: "Import folder"
+  watcher: "DirectoryWatcher"
+  debounce: "Debouncer"
+  worker: "Worker"
+  storage: "Storage"
+  pipeline: "Pipeline"
+
+  watcher -> fs: "initial scan: count supported and ignored files"
+  watcher -> worker: "files of the initial scan"
+  fs -> debounce: "notify events (create · modify · remove)"
+  debounce -> debounce: "wait until settle_ms without events,\nsize and mtime unchanged"
+  debounce -> worker: "finished file, once per copy"
+  worker -> storage: "document_id_for_sha256(hash)?"
+
+  "already ingested": {
+    shape: edge-group
+    worker -> watcher: "line: Skipped … already ingested as <id>"
+  }
+  "new": {
+    shape: edge-group
+    worker -> pipeline: "process(doc)"
+    pipeline -> storage: "save_document"
+    worker -> fs: "file into target library\n(year/month/country/city)"
+    worker -> watcher: "line: Processed …"
+  }
+
+  worker -> watcher: "last file of the initial scan:\nexactly one summary"
+}

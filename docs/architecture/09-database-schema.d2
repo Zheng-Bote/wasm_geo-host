@@ -1,0 +1,93 @@
+# 09 · Database schema — how is a document stored in media.db?
+# Sources: crates/host/migrations/20261125000000_init.sql, crates/host/migrations/20261130000000_kv_store.sql,
+# crates/host/src/storage.rs (write_document, replace_document), ADR 0016 (foreign keys off), ADR 0017 (kv_store)
+...@_classes
+
+direction: right
+
+photos: {
+  shape: sql-table
+  id: TEXT {constraint: primary-key}
+  file_path: TEXT NOT NULL
+  sha256: TEXT
+  is_redacted: INTEGER
+  redacted_file_path: TEXT
+  "… 4 more": ""
+}
+
+documents_store: {
+  shape: sql-table
+  photo_id: TEXT {constraint: [primary-key; foreign-key]}
+  doc_json: JSON NOT NULL
+}
+
+photo_embeddings: {
+  shape: sql-table
+  photo_id: TEXT {constraint: [primary-key; foreign-key]}
+  embedding: BLOB NOT NULL
+  model: TEXT NOT NULL
+}
+
+faces: {
+  shape: sql-table
+  id: TEXT {constraint: primary-key}
+  photo_id: TEXT NOT NULL {constraint: foreign-key}
+  "bbox_x … bbox_h": REAL NOT NULL
+  confidence: REAL NOT NULL
+  person_id: TEXT {constraint: foreign-key}
+}
+
+persons: {
+  shape: sql-table
+  id: TEXT {constraint: primary-key}
+  name: TEXT
+  representative_face_id: TEXT
+}
+
+one_to_one: "1:1 per photo (photo_id PK + FK)" {
+  shape: sql-table
+  metadata: "camera, lens, raw_tags JSON"
+  locations: "lat/lon, names, country_code"
+  timelines: "taken_at, resolution_source"
+  weather: "condition, wmo_code, …"
+  duplicates: "sha256, phash, duplicate_ids"
+  ocr_texts: "combined_text"
+  privacy_redactions: "counts, redacted_image_path"
+}
+
+one_to_many: "1:n per photo (photo_id FK)" {
+  shape: sql-table
+  thumbnails: "size_label, file_path, cache_key"
+  ai_tags: "label, confidence, model"
+  ocr_regions: "text, confidence, bbox"
+}
+
+photos_fts: {
+  shape: sql-table
+  photo_id: UNINDEXED
+  "filename … ocr_text": "FTS5 search columns"
+}
+
+countries: {
+  shape: sql-table
+  country_code: TEXT {constraint: primary-key}
+  country_name: TEXT NOT NULL
+  flag_emoji: TEXT NOT NULL
+}
+
+kv_store: {
+  shape: sql-table
+  plugin: TEXT {constraint: primary-key}
+  key: TEXT {constraint: primary-key}
+  generation: TEXT NOT NULL
+  value: TEXT NOT NULL
+}
+
+documents_store.photo_id -> photos.id {class: flow}
+photo_embeddings.photo_id -> photos.id {class: flow}
+faces.photo_id -> photos.id {class: flow}
+faces.person_id -> persons.id {class: flow}
+one_to_one -> photos.id: photo_id {class: flow}
+one_to_many -> photos.id: photo_id {class: flow}
+photos_fts.photo_id -> photos.id: indexes text of {class: contract}
+one_to_one.locations -> countries.country_code: country_code (no FK) {class: contract}

@@ -1,0 +1,124 @@
+# 08 · Capability matrix — which plugin may reach which host resource?
+# Sources: config.yaml (plugins.<name>.capabilities, default grants), wit/media-plugin.wit
+# (interface host-capabilities), crates/host/src/capabilities.rs (check_capability: one grant per
+# capability; `filesystem` covers fs-read, fs-write and fs-modified; paths with `..` are rejected).
+# Note: grants are per capability, not per operation — there is no read-only filesystem grant.
+...@_classes
+
+classes: {
+  head: {
+    style: {
+      fill: "#0B2A5B"
+      font-color: "#FFFFFF"
+      stroke: "#0B2A5B"
+      bold: true
+    }
+  }
+  name: {
+    style: {
+      fill: "#E8F7EE"
+      stroke: "#2E8B57"
+      font-color: "#0F3D24"
+    }
+  }
+  yes: {
+    style: {
+      fill: "#D7F0DF"
+      stroke: "#2E8B57"
+      font-color: "#0F3D24"
+      bold: true
+    }
+  }
+  no: {
+    style: {
+      fill: "#F3F4F6"
+      stroke: "#D1D5DB"
+      font-color: "#9CA3AF"
+    }
+  }
+}
+
+matrix: "Default grants in config.yaml (12 plugins × 4 capabilities)" {
+  grid-rows: 13
+  grid-columns: 5
+  grid-gap: 0
+  style.fill: "#FFFFFF"
+
+  h0: "Plugin (pipeline order)" {class: head}
+  h1: "filesystem\nfs-read · fs-write · fs-modified" {class: head}
+  h2: "http\nhttp-get (ureq, 2 s, 1 MiB)" {class: head}
+  h3: "kv\nkv-get · kv-set (kv_store)" {class: head}
+  h4: "secrets\nsecret-get" {class: head}
+
+  p1: "01 metadata" {class: name}
+  p1f: "granted" {class: yes}
+  p1h: "—" {class: no}
+  p1k: "—" {class: no}
+  p1s: "—" {class: no}
+
+  p2: "02 image-convert" {class: name}
+  p2f: "granted" {class: yes}
+  p2h: "—" {class: no}
+  p2k: "—" {class: no}
+  p2s: "—" {class: no}
+
+  p3: "03 reversegeo" {class: name}
+  p3f: "—" {class: no}
+  p3h: "granted (Nominatim fallback)" {class: yes}
+  p3k: "granted" {class: yes}
+  p3s: "—" {class: no}
+
+  p4: "04 countryflag" {class: name}
+  p4f: "—" {class: no}
+  p4h: "—" {class: no}
+  p4k: "—" {class: no}
+  p4s: "—" {class: no}
+
+  p5: "05 ai-tagging" {class: name}
+  p5f: "granted" {class: yes}
+  p5h: "—" {class: no}
+  p5k: "—" {class: no}
+  p5s: "—" {class: no}
+
+  p6: "06 duplicate" {class: name}
+  p6f: "granted" {class: yes}
+  p6h: "—" {class: no}
+  p6k: "granted" {class: yes}
+  p6s: "—" {class: no}
+
+  p7: "07 timeline" {class: name}
+  p7f: "granted" {class: yes}
+  p7h: "—" {class: no}
+  p7k: "—" {class: no}
+  p7s: "—" {class: no}
+
+  p8: "08 weather-enrich" {class: name}
+  p8f: "—" {class: no}
+  p8h: "granted (Open-Meteo)" {class: yes}
+  p8k: "granted" {class: yes}
+  p8s: "—" {class: no}
+
+  p9: "09 ocr-text" {class: name}
+  p9f: "granted" {class: yes}
+  p9h: "—" {class: no}
+  p9k: "—" {class: no}
+  p9s: "—" {class: no}
+
+  p10: "10 face-detection" {class: name}
+  p10f: "granted" {class: yes}
+  p10h: "—" {class: no}
+  p10k: "—" {class: no}
+  p10s: "—" {class: no}
+
+  p11: "11 privacy-redact" {class: name}
+  p11f: "granted" {class: yes}
+  p11h: "—" {class: no}
+  p11k: "—" {class: no}
+  p11s: "—" {class: no}
+
+  p12: "12 thumbnail" {class: name}
+  p12f: "granted" {class: yes}
+  p12h: "—" {class: no}
+  p12k: "—" {class: no}
+  p12s: "—" {class: no}
+}

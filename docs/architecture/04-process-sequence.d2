@@ -1,0 +1,40 @@
+# 04 · Process one photo — how does a plugin call cross the sandbox?
+# Sources: crates/host/src/main.rs (process), crates/host/src/pipeline.rs (process, run),
+# crates/host/src/runtime.rs (execute_plugin), crates/host/src/component.rs (fresh Store per call),
+# crates/host/src/capabilities.rs (check_capability, '..' rejection), crates/host/src/storage.rs (save_document)
+...@_classes
+
+seq: "flagme-host process photo.jpg --config config.yaml" {
+  shape: sequence-diagram
+
+  user: User {class: actor}
+  cli: "main.rs"
+  runtime: "PluginRuntime"
+  pipeline: "Pipeline"
+  guest: "Plugin component\n(Wasm guest)"
+  caps: "CapabilityManager"
+  storage: "Storage"
+
+  user -> cli: "process photo.jpg"
+  cli -> runtime: "loads and checks components"
+  cli -> pipeline: "process(UnifiedDocument)"
+
+  "each stage of config.pipeline": {
+    shape: edge-group
+    pipeline -> runtime: "execute_plugin(name, doc)"
+    runtime -> guest: "process(doc, settings) in a fresh Store"
+    guest -> caps: "fs-read · fs-write · http-get · kv-*"
+    "granted": {
+      shape: edge-group
+      caps -> guest: "result"
+    }
+    "denied or '..' path": {
+      shape: edge-group
+      caps -> guest: "capability-denied" {class: fallback}
+    }
+    guest -> runtime: "doc or plugin-error"
+  }
+
+  pipeline -> storage: "save_document(doc), one transaction"
+  cli -> user: "document JSON (stdout), warnings (stderr)"
+}
