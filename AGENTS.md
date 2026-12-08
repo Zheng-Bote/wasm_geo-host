@@ -28,6 +28,7 @@ Jede Änderung läuft über Issue → Feature-Branch → Pull Request. Auf `main
 3. **Commits** im Conventional-Commits-Format mit Issue-Nummer, z. B. `fix(privacy): … (#104)`.
 4. **Pull Request** gegen `main`. Die Beschreibung beginnt mit `Closes #<n>` und enthält die Abschnitte *Summary* und *Verification* (Ergebnisse von `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `sdd gate pre-merge`).
 5. Gemergt wird erst, wenn alle Gates grün sind und der Mensch freigegeben hat. Agenten mergen nicht.
+- Ändert ein PR Architektur (Komponente, Capability, Datenfluss, Schema, Verteilung), zieht er das betroffene Diagramm in `docs/architecture/` nach (`docs/architecture/render.sh`, `.d2` und `.svg` zusammen committen) und aktualisiert `docs/arc42.md` (ADR 0020).
 
 ## Werkzeuge
 
